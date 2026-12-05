@@ -42,7 +42,7 @@ jobs:
       - name: Build APK
         env:
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
-        run: ./gradlew assembleProdRelease assembleBetaDebug --no-daemon --stacktrace
+        run: ./gradlew assembleProdRelease assembleBetaRelease --no-daemon --stacktrace
 
       - name: Run page logic tests
         run: node --test tests/
@@ -51,15 +51,15 @@ jobs:
         run: |
           mkdir -p dist dist-test
           cp app/build/outputs/apk/prod/release/app-prod-release.apk "dist/n-assistant-1.0.${{ github.run_number }}.apk"
-          cp app/build/outputs/apk/beta/debug/app-beta-debug.apk "dist-test/n-assistant-test-1.0.${{ github.run_number }}.apk"
+          cp app/build/outputs/apk/beta/release/app-beta-release.apk "dist-test/n-assistant-test-1.0.${{ github.run_number }}.apk"
 
       - uses: actions/upload-artifact@v4
         with:
           name: n-assistant-1.0.${{ github.run_number }}
           path: dist/*.apk
 
-      # The beta test build (own package, no OTA) is only an artifact; it is never attached to a release,
-      # so installed apps cannot pick it up as an update.
+      # The test build (own package) is an artifact on every run; on main it is also published as a pre-release
+      # tagged beta-v1.0.N, which only the test build updates from (the real app ignores pre-releases).
       - uses: actions/upload-artifact@v4
         with:
           name: n-assistant-test-1.0.${{ github.run_number }}
@@ -74,3 +74,44 @@ jobs:
           gh release create "v1.0.${{ github.run_number }}" dist/*.apk \
             --title "N-assistant 1.0.${{ github.run_number }}" \
             --notes "$(git log -1 --pretty=%s)"
+
+      - name: Publish beta pre-release for the test build
+        if: env.IS_RELEASE == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "beta-v1.0.${{ github.run_number }}" dist-test/*.apk --prerelease             --title "N-assistant Test 1.0.${{ github.run_number }}"             --notes "$(git log -1 --pretty=%s)"
+
+  # Installs the test build on an emulator and runs tests/e2e/smoke.js against a mock Ollama (no real AI or microphone).
+  # It does not block the release: emulators on CI are sometimes slow to boot.
+  e2e:
+    needs: build
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: n-assistant-test-1.0.${{ github.run_number }}
+          path: dist-test
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run the emulator test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: node tests/e2e/smoke.js dist-test/n-assistant-test-1.0.${{ github.run_number }}.apk

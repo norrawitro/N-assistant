@@ -24,3 +24,26 @@ test("the chat composer is inside the chat page", () => {
   const chat = html.slice(html.indexOf('id="p-chat"'), html.indexOf('id="p-remind"'));
   assert.match(chat, /class="composer"/);
 });
+
+const raw = fs.readFileSync(path.join(__dirname, "../app/src/main/assets/www/index.html"), "utf8");
+const js = ["app.js", "features.js"].map(f => fs.readFileSync(path.join(__dirname, "../app/src/main/assets/www/" + f), "utf8")).join("\n");
+
+test("every id in index.html is used once", () => {
+  const ids = [...raw.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]);
+  const dup = ids.filter((x, i) => ids.indexOf(x) !== i);
+  assert.deepEqual(dup, []);
+});
+
+test("every element the scripts look up by id exists in index.html", () => {
+  const ids = new Set([...raw.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]));
+  const used = new Set([...js.matchAll(/\$\("([A-Za-z][\w-]*)"\)/g)].map(m => m[1]));
+  // created by the scripts themselves
+  for (const x of ["convoThinking", "convoThinkingText", "fixNotif", "fixAlarm", "fixMic"]) used.delete(x);
+  const missing = [...used].filter(x => !ids.has(x));
+  assert.deepEqual(missing, []);
+});
+
+test("scripts load in order: helpers, then app.js, then features.js", () => {
+  const order = [...raw.matchAll(/<script src="([^"]+)"/g)].map(m => m[1]);
+  assert.deepEqual(order, ["kb.js", "faq.js", "bot.js", "cmds.js", "app.js", "features.js"]);
+});

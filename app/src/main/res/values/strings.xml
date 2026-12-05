@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- app_name comes from the product flavor (prod / test) in app/build.gradle. -->
+    <string name="widget_desc">การเตือนถัดไป และปุ่มเปิด Live</string>
 </resources>

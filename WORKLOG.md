@@ -980,3 +980,22 @@ Nothing below is built. Pick one at a time when there is quota again.
   (note, answer, "(สำรอง)", persona text reached the server), chat timing, search, theme and text size, beta update
   check off, prod update check on, prod and beta installed side by side. Not tested: real AI servers, voice
   (the emulator has no microphone), GPS-Tracker events, a real phone.
+
+## 2026-12-05: the rest of the 50 ideas (to-dos, journal, morning summary, streaming, lock, widget, ...)
+- Productivity: to-do list, evening journal, weekly AI summary; voice commands for them (`cmds.js`, tested).
+- AI: replies stream while they are written (Ollama/OpenAI/Claude), token counts, AI per task, AI list with a test
+  button, Ollama model manager (list/pull/delete), "ask again with another AI", offline mode (local AI only, no web).
+- Knowledge: PDF and DOCX import (pdf.js, mammoth), semantic search with an embedding model, answers show their
+  source, memories unused for N days are pruned, transcription of audio files through an OpenAI-style server.
+- Morning summary (weather from Open-Meteo, calendar, reminders, to-dos), read aloud after the alarm.
+- Live: driving mode, silence and noise margin settings, voice/rate/pitch, Bluetooth mic, headset button,
+  tap to interrupt, keep screen on.
+- Android: home widget (next reminder + Live button), reply to an answer from the notification (works on Wear OS
+  and Android Auto), lock with fingerprint/screen lock, keys stored encrypted (Android Keystore), error log.
+- Setup and privacy: first-run steps, permission explanations, data page and "delete everything".
+- Look: high-contrast theme, 150% text, tablet layout, home cards can be hidden.
+- New code lives in `features.js` and talks to `app.js` through `window.NApp` and its hooks.
+- CI: the test build is now a release build; on main it is published as pre-release `beta-v1.0.N`, which only the
+  test build updates from. New `e2e` job runs `tests/e2e/smoke.js` on an emulator (does not block the release).
+- Tests: 25 unit tests pass; emulator test 20/20 (mock Ollama). Not tested: real AI, voice, Bluetooth, biometrics,
+  widget on a home screen, Wear OS/Auto, real transcription, real weather and calendar, a real phone.

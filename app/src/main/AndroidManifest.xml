@@ -36,6 +36,13 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- Wake word: listens for a short time after the screen turns on. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- App lock with fingerprint / face. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- Today's events for the spoken morning summary (asked only when the owner turns it on). -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- Live through a Bluetooth headset's microphone. -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
 
     <application
         android:allowBackup="true"
@@ -84,6 +91,16 @@
             android:name=".AiService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <!-- Home-screen widget: next reminder and a LIVE button. -->
+        <receiver android:name=".NextWidget" android:exported="false" android:label="N-assistant">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_next_info" />
+        </receiver>
+        <!-- Reply from the notification (phone, Wear OS watch, Android Auto). -->
+        <receiver android:name=".ReplyReceiver" android:exported="false" />
+        <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
         <receiver android:name=".BootReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
