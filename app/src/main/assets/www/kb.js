@@ -97,7 +97,26 @@
     return top.length ? excerpt(top.map(x => x.l).join(" "), 260) : excerpt(text);
   }
 
-  const NKb = { chunk, search, cleanQuery, excerpt, bestLines };
+  /**
+   * True when a web article fits the question: the title shares most of the question's letter pairs (or the other
+   * way round), or the whole question appears near the start of the intro, where Wikipedia gives other names
+   * ("พระเจ้าตากสิน" fits "ตากสินมหาราช", whose intro begins "สมเด็จพระเจ้าตากสินมหาราช …").
+   */
+  function relevant(query, title, extract) {
+    const pairs = x => { const t = cleanQuery(x).replace(/\s+/g, ""), out = new Set(); for (let i = 0; i < t.length - 1; i++) out.add(t.slice(i, i + 2)); return out; };
+    const a = pairs(query), b = pairs(title || "");
+    if (!a.size) return false;
+    if (b.size) {
+      let inA = 0, inB = 0;
+      a.forEach(x => { if (b.has(x)) inA++; });
+      b.forEach(x => { if (a.has(x)) inB++; });
+      if (inA / a.size >= 0.6 || inB / b.size >= 0.6) return true;
+    }
+    const q = cleanQuery(query).replace(/\s+/g, "");
+    return q.length >= 4 && String(extract || "").replace(/\s+/g, "").slice(0, 160).includes(q);
+  }
+
+  const NKb = { chunk, search, cleanQuery, excerpt, bestLines, relevant };
   if (typeof module !== "undefined" && module.exports) module.exports = NKb;
   else root.NKb = NKb;
 })(typeof window !== "undefined" ? window : globalThis);

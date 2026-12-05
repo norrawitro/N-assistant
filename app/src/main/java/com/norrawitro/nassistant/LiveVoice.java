@@ -61,7 +61,15 @@ final class LiveVoice implements RecognitionListener, TextToSpeech.OnInitListene
      * Turn-taking (manners): nobody answers or speaks over a person who is still talking. The person's words are held
      * until QUIET_MS of silence; an answer waits for the same silence before the phone speaks it.
      */
-    private static final long QUIET_MS = 2000;
+    private long QUIET_MS = 2000;
+    /** Settings: how long a pause ends a sentence, and how far above the room's noise a sound must be. */
+    void setSilence(long quietMs, float marginDb) {
+        QUIET_MS = Math.max(800, Math.min(5000, quietMs));
+        SOUND_MARGIN_DB = Math.max(1f, Math.min(15f, marginDb));
+    }
+    /** Ask the recognizer to work on the phone itself (needs the Thai offline speech pack). */
+    private boolean preferOffline;
+    void setPreferOffline(boolean on) { preferOffline = on; }
     private final StringBuilder held = new StringBuilder(); // what the person said, not yet given to the page
     private String pendingSay;                              // an answer waiting for silence before it is spoken
     private boolean quietArmed;
@@ -81,7 +89,7 @@ final class LiveVoice implements RecognitionListener, TextToSpeech.OnInitListene
      * The room's own noise (the "พื้นเสียง"): an average of the quiet moments, in the recognizer's dB. A sound counts
      * when it is SOUND_MARGIN_DB above that average. Starts from the first reading and keeps adjusting slowly.
      */
-    private static final float SOUND_MARGIN_DB = 4f;
+    private float SOUND_MARGIN_DB = 4f;
     private float noiseFloor = Float.NaN;
     private long lastSoundAt;
 
@@ -127,6 +135,44 @@ final class LiveVoice implements RecognitionListener, TextToSpeech.OnInitListene
     /** Speed of the spoken answers (1, 1.5, 2 or 3), chosen in Settings. */
     private float rate = 1f;
     void setRate(float r) { rate = r; }
+    /** Voice pitch (1 = normal) and the voice's name; empty name keeps the phone's default Thai voice. */
+    private float pitch = 1f;
+    void setPitch(float p) { pitch = p; }
+    private String voiceName = "";
+    void setVoice(String name) { voiceName = name == null ? "" : name; applyVoice(); }
+    private void applyVoice() {
+        if (tts == null || !ttsReady || voiceName.isEmpty()) return;
+        try {
+            for (android.speech.tts.Voice v : tts.getVoices()) if (v.getName().equals(voiceName)) { tts.setVoice(v); return; }
+        } catch (Exception ignored) {}
+    }
+    /** Thai voices on this phone: [{name, offline}], or [] before the speech engine is ready. */
+    String voices() {
+        org.json.JSONArray a = new org.json.JSONArray();
+        try {
+            for (android.speech.tts.Voice v : tts.getVoices()) {
+                if (v.getLocale() == null || !"th".equals(v.getLocale().getLanguage())) continue;
+                org.json.JSONObject o = new org.json.JSONObject();
+                o.put("name", v.getName());
+                o.put("offline", !v.isNetworkConnectionRequired());
+                a.put(o);
+            }
+        } catch (Exception ignored) {}
+        return a.toString();
+    }
+
+    /** Barge-in: stop speaking at once and listen (the Live button or the headset button while it talks). */
+    void interrupt() {
+        if (!on) return;
+        boolean wasReading = reading;
+        try { if (tts != null) tts.stop(); } catch (Exception ignored) {}
+        speaking = 0;
+        pendingSay = null;
+        if (wasReading) { reading = false; ev.reading(-1, readTotal, "stopped"); }
+        thinking = false;
+        relisten(100);
+    }
+    boolean isSpeaking() { return speaking > 0; }
 
     /**
      * The short tone the phone's recognizer plays each time it starts listening. Off by default: it is muted for a
@@ -232,6 +278,7 @@ final class LiveVoice implements RecognitionListener, TextToSpeech.OnInitListene
         i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
         i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
         i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, ctx.getPackageName());
+        if (preferOffline) i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
         if (!toneOn) muteTone();
         try {
             rec.startListening(i);
@@ -256,7 +303,7 @@ final class LiveVoice implements RecognitionListener, TextToSpeech.OnInitListene
         main.removeCallbacks(listenTask);
         cancelRec();
         ev.state("speaking", "กำลังพูด…");
-        try { tts.setSpeechRate(rate); } catch (Exception ignored) {}
+        try { tts.setSpeechRate(rate); tts.setPitch(pitch); } catch (Exception ignored) {}
         String id = "u" + (++utterance);
         int r = tts.speak(text, speaking > 0 ? TextToSpeech.QUEUE_ADD : TextToSpeech.QUEUE_FLUSH, null, id);
         if (r == TextToSpeech.SUCCESS) speaking++;
@@ -286,7 +333,7 @@ final class LiveVoice implements RecognitionListener, TextToSpeech.OnInitListene
         readSpeed = speed;
         readTotal = sentences.size();
         reading = true;
-        try { tts.setSpeechRate(readSpeed); } catch (Exception ignored) {}
+        try { tts.setSpeechRate(readSpeed); tts.setPitch(1f); } catch (Exception ignored) {}
         int start = Math.max(0, Math.min(from, readTotal - 1));
         for (int i = start; i < readTotal; i++) {
             String s = sentences.get(i).trim();
@@ -326,6 +373,7 @@ final class LiveVoice implements RecognitionListener, TextToSpeech.OnInitListene
                 ev.state("error", "เครื่องยังไม่มีเสียงพูดภาษาไทย ไปที่ ตั้งค่าเครื่อง → การเข้าถึง → เอาต์พุตการอ่านออกเสียง แล้วติดตั้งภาษาไทย");
             }
             ttsReady = true;
+            applyVoice();
             if (waitingToSay != null) { String t = waitingToSay; waitingToSay = null; say(t); }
         });
     }
