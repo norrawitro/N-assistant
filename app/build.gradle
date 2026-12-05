@@ -15,7 +15,27 @@ android {
         targetSdk 35
         versionCode buildNumber
         versionName "1.0.${buildNumber}"
-        buildConfigField "String", "UPDATE_REPO", "\"norrawitro/n-assistant\""
+    }
+
+    // prod: the real app, updated over the air from this repository's releases.
+    // beta: installs next to prod (own package, name and GPS-Tracker permission) and never offers prod updates,
+    // since a test build is signed with a different key and could not install them anyway.
+    flavorDimensions "channel"
+    productFlavors {
+        prod {
+            dimension "channel"
+            buildConfigField "String", "UPDATE_REPO", "\"norrawitro/n-assistant\""
+            manifestPlaceholders = [placeEventsPermission: "com.norrawitro.gpstracker.permission.PLACE_EVENTS"]
+            resValue "string", "app_name", "N-assistant"
+        }
+        beta {
+            dimension "channel"
+            applicationIdSuffix ".test"
+            versionNameSuffix "-test"
+            buildConfigField "String", "UPDATE_REPO", "\"\""
+            manifestPlaceholders = [placeEventsPermission: "com.norrawitro.nassistant.test.permission.PLACE_EVENTS"]
+            resValue "string", "app_name", "N-assistant Test"
+        }
     }
 
     // Releases are signed with the private key from GitHub secrets. Android only accepts an

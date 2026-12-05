@@ -39,7 +39,7 @@
     location.reload();
   }
 
-  const DEFAULT_SETTINGS = { wake: "06:30", wakeOn: true, evening: "19:30", eveningOn: true, prepMinutes: 15, name: "", goals: "", provider: "local", localUrl: "http://127.0.0.1:11434", localModel: "qwen-fast:latest", model: "claude-opus-5-5", otherUrl: "", otherModel: "", mdRepo: "", mdPath: "chat/n-assistant.md" };
+  const DEFAULT_SETTINGS = { wake: "06:30", wakeOn: true, evening: "19:30", eveningOn: true, prepMinutes: 15, name: "", goals: "", provider: "local", localUrl: "http://127.0.0.1:11434", localModel: "qwen-fast:latest", model: "claude-opus-5-5", otherUrl: "", otherModel: "", mdRepo: "", mdPath: "chat/n-assistant.md", fallback: "", persona: "", theme: "auto", fontScale: "100" };
   const settings = () => ({ ...DEFAULT_SETTINGS, ...(docs.settings || {}) });
   const dayKey = date => "day-" + date;
   const todayDate = () => keyOf(new Date());
@@ -146,13 +146,16 @@
   function renderConvo() {
     const ol = $("convo"); ol.textContent = "";
     if (!convo.length) { const li = document.createElement("li"); li.className = "convo-empty"; li.textContent = "ยังไม่มีบทสนทนา"; ol.appendChild(li); return; }
-    convo.forEach(m => {
+    const q = String($("convoSearch").value || "").trim().toLowerCase();
+    const shown = q ? convo.filter(m => String(m.text || "").toLowerCase().includes(q)) : convo;
+    if (q && !shown.length) { const li = document.createElement("li"); li.className = "convo-empty"; li.textContent = `ไม่พบ "${q}" ในบทสนทนา`; ol.appendChild(li); return; }
+    shown.forEach(m => {
       const li = document.createElement("li"); li.className = m.who === "me" ? "me" : m.who === "note" ? "note" : m.who === "bot" ? "bot" : "app";
-      const w = document.createElement("span"); w.className = "who"; w.textContent = `${m.who === "me" ? (m.typed ? "พิมพ์" : "ได้ยิน") : m.who === "note" ? "แจ้ง" : m.who === "bot" ? "บอทตอบทันที" : "AI ตอบ"} · ${convoTime(m.t)}`;
+      const w = document.createElement("span"); w.className = "who"; w.textContent = `${m.who === "me" ? (m.typed ? "พิมพ์" : "ได้ยิน") : m.who === "note" ? "แจ้ง" : m.who === "bot" ? "บอทตอบทันที" : "AI ตอบ"} · ${convoTime(m.t)}${m.sec != null ? ` · ${m.sec} วินาที` : ""}${m.ai ? ` · ${m.ai}` : ""}`;
       const p = document.createElement("span"); p.textContent = m.text;
       li.append(w, p); ol.appendChild(li);
     });
-    if (liveJob) { // the AI is still working on the last thing that was said, whether Live is on or off
+    if (liveJob && !q) { // the AI is still working on the last thing that was said, whether Live is on or off
       const li = document.createElement("li"); li.className = "app thinking"; li.id = "convoThinking";
       const w = document.createElement("span"); w.className = "who"; w.textContent = "AI · กำลังคิด" + (liveQueue.length ? ` · มีข้อมูลเพิ่มรอส่ง ${liveQueue.length} ข้อความ` : "");
       const p = document.createElement("span"); p.id = "convoThinkingText"; p.textContent = thinkingText();
@@ -161,6 +164,7 @@
     ol.scrollTop = ol.scrollHeight;
   }
   function addConvo(who, text, extra) { convo.push({ t: Date.now(), who, text, ...(extra || {}) }); if (convo.length > CONVO_MAX) convo = convo.slice(-CONVO_MAX); saveConvo(); renderConvo(); }
+  $("convoSearch").addEventListener("input", renderConvo);
   $("convoClear").addEventListener("click", () => { if (convo.length && confirm("ล้างบันทึกการสนทนาทั้งหมด?")) { convo = []; saveConvo(); renderConvo(); } });
 
   function setLive(on, state, message) {
@@ -228,21 +232,13 @@
     A.webSearch(w.id, query, w.list[w.idx].url);
   }
   // Wikipedia and the other sites are used only when the title really matches the question's words.
-  function wikiRelevant(q, title) {
-    const grams = x => { const t = NKb.cleanQuery(x).replace(/\s+/g, ""), out = new Set(); for (let i = 0; i < t.length - 1; i++) out.add(t.slice(i, i + 2)); return out; };
-    const a = grams(q), b = grams(title);
-    if (!a.size || !b.size) return false;
-    let inA = 0, inB = 0;
-    a.forEach(x => { if (b.has(x)) inA++; });
-    b.forEach(x => { if (a.has(x)) inB++; });
-    return inA / a.size >= 0.6 || inB / b.size >= 0.6;
-  }
+  const wikiRelevant = (q, title, extract) => NKb.relevant(q, title, extract);
   handlers.web = r => {
     const w = webWait;
     if (!r || !w || r.id !== w.id) return;
     clearTimeout(w.timer);
     const src = w.list[w.idx];
-    if (r.extract && wikiRelevant(w.q, r.title || "")) {
+    if (r.extract && wikiRelevant(w.q, r.title || "", r.extract)) {
       webWait = null;
       const answer = `จาก${src.name} เรื่อง${r.title} ${NKb.excerpt(r.extract, 260)}`;
       remember(w.q, answer); // asked again later, the same answer comes from memory
@@ -1020,6 +1016,51 @@
     if (s.provider === "openai") { const o = [...$("sOtherPreset").options].find(x => x.value && x.value === String(s.otherUrl || "").replace(/\/+$/, "")); return (o ? o.textContent : "ผู้ให้บริการอื่น") + (s.otherModel ? " " + s.otherModel : ""); }
     return "AI ในเครื่อง";
   };
+  // ---------- one list of AI choices: the Live switcher, the fallback AI and the per-answer label all use it ----------
+  function aiChoices() {
+    const s = settings(), list = profiles();
+    const out = [{ id: "local", label: "AI ในเครื่อง · " + (s.localModel || DEFAULT_SETTINGS.localModel) }];
+    if (apiKey()) out.push({ id: "claude", label: "Claude · " + (s.model || DEFAULT_SETTINGS.model) });
+    list.forEach(p => out.push({ id: "p:" + p.id, label: `${p.name} · ${p.model || "ยังไม่ระบุโมเดล"}` }));
+    if (currentChoice() === "openai") out.push({ id: "openai", label: aiName() });
+    if (s.mdRepo) out.push({ id: "githubmd", label: "ไฟล์ MD บน GitHub" });
+    return out;
+  }
+  function currentChoice() {
+    const s = settings();
+    if (s.provider !== "openai") return s.provider || "local";
+    const url = String(s.otherUrl || "").replace(/\/+$/, "");
+    const p = profiles().find(x => String(x.url || "").replace(/\/+$/, "") === url && x.model === s.otherModel);
+    return p ? "p:" + p.id : "openai";
+  }
+  /** The settings (and provider key) a choice would use, without saving anything. null when it no longer exists. */
+  function choiceSettings(id) {
+    const s = settings();
+    if (!id || id === currentChoice()) return { s, otherKey: otherKey() };
+    if (id.startsWith("p:")) {
+      const p = profiles().find(x => "p:" + x.id === id);
+      return p ? { s: { ...s, provider: "openai", otherUrl: p.url, otherModel: p.model }, otherKey: p.key || "" } : null;
+    }
+    return { s: { ...s, provider: id === "openai" ? "openai" : id }, otherKey: otherKey() };
+  }
+  const choiceLabel = id => (aiChoices().find(c => c.id === id) || {}).label || id;
+  function useChoice(id) {
+    const c = choiceSettings(id); if (!c) return;
+    save("settings", { ...settings(), provider: c.s.provider, otherUrl: c.s.otherUrl, otherModel: c.s.otherModel, updatedAt: Date.now() });
+    if (id.startsWith("p:")) lsPut(LS_OTHER_KEY, c.otherKey);
+    hydrate(); setLiveMode(liveMode);
+  }
+  function renderAiPick() {
+    const list = aiChoices();
+    const fill = (sel, items, val) => { sel.innerHTML = ""; items.forEach(c => sel.append(new Option(c.label, c.id))); sel.value = items.some(c => c.id === val) ? val : (items[0] || {}).id || ""; };
+    fill($("liveAi"), list, currentChoice());
+    fill($("sFallback"), [{ id: "", label: "ไม่ใช้ AI สำรอง" }, ...list.filter(c => c.id !== currentChoice())], settings().fallback || "");
+  }
+  $("liveAi").addEventListener("change", e => {
+    const id = e.target.value;
+    useChoice(id);
+    addConvo("note", "เปลี่ยน AI ที่ใช้ตอบเป็น " + choiceLabel(id));
+  });
   $("modeAi").addEventListener("click", () => setLiveMode("ai"));
   $("modeEcho").addEventListener("click", () => setLiveMode("echo"));
 
@@ -1051,10 +1092,10 @@
   }
   const liveOn = () => $("liveSwitch").getAttribute("aria-checked") === "true";
   /** Says something to the person and writes it in the log. Live listens again afterwards. */
-  function liveReply(text, kind = "app") {
+  function liveReply(text, kind = "app", extra) {
     if (kind === "bot") setLight(liveJob ? "ai-think" : "bot-answer", liveJob ? 0 : 2500); // while the AI works, it stays "คิด"
     if (kind === "bot" && botPrefix) { text = botPrefix + text; botPrefix = ""; }
-    addConvo(kind, text);
+    addConvo(kind, text, extra);
     if (liveOn() && A && A.liveSay) A.liveSay(text.replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ")); // web addresses are not read aloud
   }
   // A function, because CHAT_SCHEMA is defined further down the file.
@@ -1166,7 +1207,7 @@ ${wikiCtx ? `ข้อมูลจากวิกิพีเดียที่�
       made.push(reminderWhen(rr) + " " + rr.text);
     }
     if (!reply) reply = made.length ? "ตั้งการเตือนให้แล้ว" : "ขอโทษ ไม่ได้คำตอบจาก AI ลองพูดใหม่อีกครั้ง";
-    liveReply(reply);
+    liveReply(reply, "app", res.sec != null ? { sec: res.sec, ai: res.ai } : undefined);
     setLight("ai-answer", 3000);
     // Remember plain answers (no reminders set, no page opened) for the next time the same thing is asked.
     if (res.ok && askedQ && !adds.length && !open) remember(askedQ, reply);
@@ -1277,9 +1318,14 @@ ${wikiCtx ? `ข้อมูลจากวิกิพีเดียที่�
   function lsPut(k, v) { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch {} }
 
   /** Builds the request the native service sends. Throws with a message the person can act on. */
-  function buildJob(kind, date, prompt, { schema = null, effort = "medium", userText = "" } = {}) {
-    const s = settings();
+  const jobInfo = {}; // id -> what is needed to ask again with the fallback AI, and when it was sent (kept in memory)
+  function buildJob(kind, date, prompt, { schema = null, effort = "medium", userText = "", choice = "" } = {}) {
+    const cs = choiceSettings(choice) || choiceSettings("");
+    const s = cs.s;
     const job = { id: uid(), kind, date };
+    jobInfo[job.id] = { kind, date, prompt, opts: { schema, effort, userText }, choice: choice || currentChoice(), at: Date.now() };
+    const persona = String(s.persona || "").trim();
+    if (persona && kind !== "test") prompt = `คำแนะนำจากเจ้าของแอป (ทำตามเสมอ แต่ห้ามเปลี่ยนรูปแบบคำตอบที่ขอไว้ด้านล่าง): ${persona}\n\n${prompt}`;
     if (s.provider === "claude") {
       const key = apiKey();
       if (!key) throw new Error("ยังไม่ได้ใส่ Claude API key ไปที่แท็บ \"ตั้งค่า\" ก่อน");
@@ -1302,7 +1348,7 @@ ${wikiCtx ? `ข้อมูลจากวิกิพีเดียที่�
       // Any provider with an OpenAI-compatible API. JSON is asked for in the prompt, which every provider supports.
       // The app adds /chat/completions itself; people often paste the whole endpoint, which doubled it (a 404).
       const base = String(s.otherUrl || "").trim().replace(/\/+$/, "").replace(/\/chat\/completions$/i, "").replace(/\/+$/, "");
-      const key = otherKey(), model = String(s.otherModel || "").trim();
+      const key = cs.otherKey, model = String(s.otherModel || "").trim();
       if (!/^https:\/\//.test(base)) throw new Error("ยังไม่ได้ใส่ที่อยู่ API ที่ขึ้นต้นด้วย https ไปที่ \"ตั้งค่า\" ก่อน");
       if (!key) throw new Error("ยังไม่ได้ใส่ API key ของผู้ให้บริการ ไปที่ \"ตั้งค่า\" ก่อน");
       if (!model) throw new Error("ยังไม่ได้ใส่ชื่อโมเดล ไปที่ \"ตั้งค่า\" ก่อน");
@@ -1347,8 +1393,30 @@ ${wikiCtx ? `ข้อมูลจากวิกิพีเดียที่�
   }
   const cleanText = t => String(t || "").replace(/<think>[\s\S]*?<\/think>/g, "").trim();
 
+  /** When the AI fails, ask the fallback AI once with the same question. True when it was sent. */
+  function tryFallback(res) {
+    const info = jobInfo[res.id], fb = settings().fallback;
+    if (!info || info.fellBack || !fb || fb === info.choice || !["live", "chat", "brief", "reflection"].includes(res.kind)) return false;
+    let job;
+    try { job = buildJob(info.kind, info.date, info.prompt, { ...info.opts, choice: fb }); } catch { return false; }
+    delete jobInfo[job.id];
+    job.id = res.id; // the same id, so Live and the chat button still recognise the answer
+    jobInfo[res.id] = { ...info, choice: fb, fellBack: true };
+    const note = `AI หลักตอบไม่สำเร็จ (${String(res.error || "").slice(0, 80)}) ถามต่อด้วย AI สำรอง ${choiceLabel(fb)}`;
+    if (res.kind === "live") addConvo("note", note);
+    else if (res.kind === "chat") $("chatStatus").textContent = note;
+    startJob(job);
+    return true;
+  }
   function applyResult(res) {
     if (!res || !res.kind || !res.date) return;
+    if (!res.ok && tryFallback(res)) return;
+    const info = jobInfo[res.id];
+    if (info) {
+      res.sec = Math.max(0, Math.round((Date.now() - info.at) / 1000));
+      res.ai = choiceLabel(info.choice) + (info.fellBack ? " (สำรอง)" : "");
+      delete jobInfo[res.id];
+    }
     clearPending(res.kind, res.date);
     const isToday = res.date === todayDate();
     if (res.kind === "brief") {
@@ -1377,7 +1445,7 @@ ${wikiCtx ? `ข้อมูลจากวิกิพีเดียที่�
         if (r && typeof r.reply === "string") reply = r.reply;
         if (r && Array.isArray(r.reminders)) adds = r.reminders;
       } catch {}
-      pushChat({ role: "ai", text: reply || "(ไม่มีคำตอบ)" });
+      pushChat({ role: "ai", text: reply || "(ไม่มีคำตอบ)", sec: res.sec, ai: res.ai });
       const made = [];
       for (const a of adds) {
         if (!a || !a.text || !/^\d{1,2}:\d{2}$/.test(String(a.time || ""))) continue;
@@ -1428,7 +1496,7 @@ ${wikiCtx ? `ข้อมูลจากวิกิพีเดียที่�
     const list = chatMsgs();
     const busy = isPending("chat", "chat");
     $("chatSuggest").hidden = list.length > 0;
-    $("chatLog").innerHTML = list.map(m => `<div class="msg ${m.role === "user" ? "user" : m.role === "note" ? "note" : "ai"}">${esc(m.text)}${m.role !== "note" ? `<span class="t">${esc(new Date(m.at).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" }))}</span>` : ""}</div>`).join("")
+    $("chatLog").innerHTML = list.map(m => `<div class="msg ${m.role === "user" ? "user" : m.role === "note" ? "note" : "ai"}">${esc(m.text)}${m.role !== "note" ? `<span class="t">${esc(new Date(m.at).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" }))}${m.sec != null ? ` · ${m.sec} วินาที` : ""}${m.ai ? ` · ${esc(m.ai)}` : ""}</span>` : ""}</div>`).join("")
       + (busy ? '<div class="msg ai muted">กำลังคิด… ออกจากแอปได้ จะมีแจ้งเตือนเมื่อตอบเสร็จ</div>' : "");
     const last = $("chatLog").lastElementChild;
     if (last && !$("p-chat").hidden) last.scrollIntoView({ block: "nearest" });
@@ -1714,7 +1782,8 @@ ${contextText(date)}
       name: $("sName").value.trim(), goals: $("sGoals").value.trim(), model: $("sModel").value,
       webSources: $("sWebSources").value, otherUrl: $("sOtherUrl").value.trim(), otherModel: $("sOtherModel").value.trim(),
       mdRepo: $("sMdRepo").value.trim(), mdPath: $("sMdPath").value.trim() || "chat/n-assistant.md",
-      provider: $("sProvider").value, localUrl: $("sLocalUrl").value.trim() || DEFAULT_SETTINGS.localUrl, localModel: $("sLocalModel").value || DEFAULT_SETTINGS.localModel, updatedAt: Date.now()
+      provider: $("sProvider").value, localUrl: $("sLocalUrl").value.trim() || DEFAULT_SETTINGS.localUrl, localModel: $("sLocalModel").value || DEFAULT_SETTINGS.localModel,
+      fallback: $("sFallback").value, persona: $("sPersona").value.trim(), theme: $("sTheme").value, fontScale: $("sFont").value, updatedAt: Date.now()
     });
     try { const k = $("sKey").value.trim(); if (k) localStorage.setItem(LS_KEY, k); else localStorage.removeItem(LS_KEY); } catch {}
     try { const k = $("sOtherKey").value.trim(); if (k) localStorage.setItem(LS_OTHER_KEY, k); else localStorage.removeItem(LS_OTHER_KEY); } catch {}
@@ -1723,7 +1792,7 @@ ${contextText(date)}
     if (mdKey && mdKey.length < 16) { $("sStatus").textContent = "กุญแจเข้ารหัสของไฟล์ MD ต้องยาวอย่างน้อย 16 ตัว (ส่วนอื่นบันทึกแล้ว)"; }
     else lsPut(LS_MD_KEY, mdKey);
     if ($("liveSwitch").getAttribute("aria-checked") !== "true") setLiveMode(liveMode); // refresh the AI name on the Live screen
-    pushAlarms();
+    pushAlarms(); applyLook(); renderAiPick();
     $("sStatus").textContent = "บันทึกการตั้งค่าแล้ว";
     setTimeout(checkPermissions, 800);
   });
@@ -1958,6 +2027,15 @@ ${contextText(date)}
     $("updState").textContent = "กำลังตรวจ…"; A.checkUpdate();
   });
 
+  // ---------- look: light / dark / follow the phone, and text size ----------
+  function applyLook() {
+    const s = settings(), root = document.documentElement;
+    if (s.theme === "light" || s.theme === "dark") root.dataset.theme = s.theme; else delete root.dataset.theme;
+    const scale = Math.min(150, Math.max(85, +s.fontScale || 100));
+    root.style.fontSize = scale + "%";
+    document.body.style.fontSize = (16 * scale / 100) + "px";
+  }
+
   // ---------- fill forms ----------
   function hydrate() {
     const s = settings(), t = today();
@@ -1968,6 +2046,7 @@ ${contextText(date)}
     $("sWakeOn").checked = !!s.wakeOn; $("sEveOn").checked = !!s.eveningOn;
     set("sKey", apiKey());
     set("sOtherUrl", s.otherUrl); set("sOtherModel", s.otherModel); set("sOtherKey", otherKey()); renderProfiles(); set("sWebSources", s.webSources);
+    set("sPersona", s.persona); set("sTheme", s.theme || "auto"); set("sFont", String(s.fontScale || "100")); renderAiPick(); applyLook();
     set("sMdRepo", s.mdRepo); set("sMdPath", s.mdPath || "chat/n-assistant.md"); set("sMdToken", lsStr(LS_MD_TOKEN)); set("sMdKey", lsStr(LS_MD_KEY));
     { const preset = [...$("sOtherPreset").options].find(o => o.value && o.value === String(s.otherUrl || "").replace(/\/+$/, "")); $("sOtherPreset").value = preset ? preset.value : (s.otherUrl ? "" : $("sOtherPreset").options[0].value); }
     set("mTasks", t.morning.tasks); set("mWorry", t.morning.worry); setScale($("mEnergy"), t.morning.energy);

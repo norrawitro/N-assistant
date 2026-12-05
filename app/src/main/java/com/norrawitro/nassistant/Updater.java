@@ -40,6 +40,15 @@ public final class Updater {
 
     /** Returns {available, current, latest, versionCode, notes, url, page} describing the newest release. */
     public static JSONObject check() throws Exception {
+        if (BuildConfig.UPDATE_REPO.isEmpty()) {
+            // A test build: it is signed with another key, so the real app's releases could not install over it.
+            JSONObject off = new JSONObject();
+            off.put("current", BuildConfig.VERSION_NAME);
+            off.put("currentCode", BuildConfig.VERSION_CODE);
+            off.put("available", false);
+            off.put("message", "รุ่นทดสอบ: ปิดการตรวจอัปเดต (อัปเดตด้วยการติดตั้ง APK รุ่นทดสอบใหม่)");
+            return off;
+        }
         HttpURLConnection c = open("https://api.github.com/repos/" + BuildConfig.UPDATE_REPO + "/releases/latest");
         c.setRequestProperty("Accept", "application/vnd.github+json");
         int code = c.getResponseCode();
@@ -74,6 +83,7 @@ public final class Updater {
 
     /** Older releases that have an APK, newest first: [{version, versionCode, url, name, date}]. */
     public static org.json.JSONArray olderReleases() throws Exception {
+        if (BuildConfig.UPDATE_REPO.isEmpty()) return new org.json.JSONArray();
         HttpURLConnection c = open("https://api.github.com/repos/" + BuildConfig.UPDATE_REPO + "/releases?per_page=40");
         c.setRequestProperty("Accept", "application/vnd.github+json");
         int code = c.getResponseCode();

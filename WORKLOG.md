@@ -956,3 +956,27 @@ Nothing below is built. Pick one at a time when there is quota again.
   ■ หยุด stops Live's reading (`stopReading`).
 - With Live off, the read-aloud service still reads as before (background, screen off).
 - Tested in a browser with a mocked bridge: Live stays on and the Live reader is called. Not tested on a real phone yet.
+
+## 2026-12-05: model switch on Live, fallback AI, prod/beta builds, chat card fix
+
+- Live has "AI ที่ใช้ตอบ": one list of AI in the app (Ollama in the phone, Claude when a key is set, every saved
+  provider, the GitHub MD file). Picking one saves it at once and notes the change in the conversation log.
+- Settings → "AI สำรองและบุคลิก": a fallback AI asked once, with the same question, when the main AI fails (server
+  down, wrong key, no answer); the log says why and which AI answered. "คำแนะนำถึง AI ทุกครั้ง" is sent at the top of
+  every prompt (Live, chat, morning plan, evening summary), not with the AI test.
+- Every AI answer in the log and in the chat shows how many seconds it took and which AI answered ("(สำรอง)" for the
+  fallback). Kept in memory only: an answer that arrives after the app was closed shows no time.
+- Search box in "บันทึกการสนทนา". Settings → "หน้าตาแอป": light / dark / follow the phone, and four text sizes.
+- Web sources: an article under another name now fits when the whole question appears at the start of its intro
+  ("พระเจ้าตากสิน" finds "ตากสินมหาราช"). The rule moved to `NKb.relevant` so it is tested.
+- Fixed: two stray `</div>` after `<section id="p-chat">` closed the page wrapper, so the chat card and its text box
+  were drawn on every page (over the read-aloud buttons on Live) and the later pages sat outside the wrapper.
+- Build flavors: `prod` (as before: package com.norrawitro.nassistant, OTA from releases) and `beta`
+  (com.norrawitro.nassistant.test, "N-assistant Test", its own GPS-Tracker permission name so it installs next to prod
+  and GPS-Tracker, update check off). CI builds prodRelease for the release and betaDebug as a separate artifact that
+  is never attached to a release, and runs `node --test tests/`.
+- Tests: `tests/` (bot rules, knowledge base, web-article matching, FAQ, index.html structure), 15 pass.
+- Tested on an Android 15 emulator with a mock Ollama: switch from Live, fallback from a broken provider to Ollama
+  (note, answer, "(สำรอง)", persona text reached the server), chat timing, search, theme and text size, beta update
+  check off, prod update check on, prod and beta installed side by side. Not tested: real AI servers, voice
+  (the emulator has no microphone), GPS-Tracker events, a real phone.

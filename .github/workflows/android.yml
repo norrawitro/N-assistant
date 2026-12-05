@@ -42,17 +42,28 @@ jobs:
       - name: Build APK
         env:
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
-        run: ./gradlew assembleRelease --no-daemon --stacktrace
+        run: ./gradlew assembleProdRelease assembleBetaDebug --no-daemon --stacktrace
+
+      - name: Run page logic tests
+        run: node --test tests/
 
       - name: Name the APK by version
         run: |
-          mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk "dist/n-assistant-1.0.${{ github.run_number }}.apk"
+          mkdir -p dist dist-test
+          cp app/build/outputs/apk/prod/release/app-prod-release.apk "dist/n-assistant-1.0.${{ github.run_number }}.apk"
+          cp app/build/outputs/apk/beta/debug/app-beta-debug.apk "dist-test/n-assistant-test-1.0.${{ github.run_number }}.apk"
 
       - uses: actions/upload-artifact@v4
         with:
           name: n-assistant-1.0.${{ github.run_number }}
           path: dist/*.apk
+
+      # The beta test build (own package, no OTA) is only an artifact; it is never attached to a release,
+      # so installed apps cannot pick it up as an update.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: n-assistant-test-1.0.${{ github.run_number }}
+          path: dist-test/*.apk
 
       # Every push to main becomes a GitHub Release; installed apps pick it up as an over-the-air update.
       - name: Publish release for OTA

@@ -207,7 +207,11 @@ code{font-family:var(--f-mono);font-size:.85em;background:var(--bg);padding:1px 
 .msg.note{align-self:center;background:var(--accent-soft);color:var(--ink);font-size:.85rem;border-radius:10px}
 .msg .t{display:block;font-size:.72rem;color:var(--muted);margin-top:4px}
 .msg.user .t{color:inherit;opacity:.7}
-.composer{display:flex;gap:8px;align-items:flex-end;position:sticky;bottom:env(safe-area-inset-bottom,0px);background:var(--bg);padding-block:8px}
+.composer{display:flex;gap:8px;align-items:flex-end;position:sticky;bottom:env(safe-area-inset-bottom,0px);background:var(--bg);padding-block:8px;z-index:6}
+.composer .btn{flex:none}
+.ai-pick{display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap;color:var(--muted);font-size:.85rem}
+.ai-pick select{max-width:min(78vw,420px);font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:6px 12px}
+.convo-search{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin-bottom:8px}
 .composer textarea{min-height:48px;flex:1;min-width:0}
 .suggest{display:flex;gap:6px;flex-wrap:wrap}
 .suggest button{border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:999px;padding:6px 12px;font:500 .82rem var(--f-body);cursor:pointer}
@@ -267,6 +271,7 @@ input[type=password]{width:100%;font:inherit;color:var(--ink);background:var(--b
         <button type="button" id="modeAi" aria-pressed="true">บอท + AI</button>
         <button type="button" id="modeEcho" aria-pressed="false">พูดซ้ำ (ทดสอบ)</button>
       </div>
+      <label class="ai-pick" for="liveAi">AI ที่ใช้ตอบ <select id="liveAi"></select></label>
       <p class="live-status" id="liveStatus">เปิด Live แล้วพูดภาษาไทย</p>
       <p class="status-light idle" id="statusLight" aria-live="polite">ว่าง</p>
       <p class="small muted mono" id="micInfo" aria-live="off"></p>
@@ -294,6 +299,7 @@ input[type=password]{width:100%;font:inherit;color:var(--ink);background:var(--b
     </div>
     <div class="card">
       <div class="row" style="justify-content:space-between"><h3>บันทึกการสนทนา</h3><button class="link-btn" id="convoClear" type="button">ล้าง</button></div>
+      <input type="search" class="convo-search" id="convoSearch" placeholder="ค้นหาในบทสนทนา" aria-label="ค้นหาในบทสนทนา" autocomplete="off">
       <ol class="convo" id="convo" aria-live="polite"></ol>
 
       <p class="small muted">ที่จดจะลงในหน้าเช้าและหน้าเย็นของวันนั้น เก็บไว้ในเครื่องนี้เท่านั้น ไม่ส่งขึ้นที่ไหน</p>
@@ -411,8 +417,6 @@ input[type=password]{width:100%;font:inherit;color:var(--ink);background:var(--b
 
   <!-- CHAT -->
   <section class="panel" id="p-chat" role="tabpanel" hidden>
-      </div>
-    </div>
     <div class="card">
       <h2>ผู้ช่วย AI</h2>
       <p class="muted small">พิมพ์ถามหรือสั่งงานได้เลย ผู้ช่วยรู้แผนวันนี้และการเตือนของคุณ ขอให้ตั้งเตือนได้ เช่น "เตือนฉันบ่าย 3 ให้โทรหาแม่"</p>
@@ -693,6 +697,39 @@ input[type=password]{width:100%;font:inherit;color:var(--ink);background:var(--b
             <option value="claude-haiku-5-5">Claude Haiku 5.5 (ถูกที่สุด)</option>
           </select>
         </div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>AI สำรองและบุคลิก</h2>
+      <div class="field">
+        <label for="sFallback">AI สำรอง</label>
+        <select id="sFallback"></select>
+        <span class="hint">ถ้า AI หลักตอบไม่สำเร็จ (เซิร์ฟเวอร์ปิด, key ผิด, ช้าเกิน) แอปจะถามซ้ำด้วยตัวนี้หนึ่งครั้งโดยอัตโนมัติ เลือกได้จาก AI ในเครื่อง, Claude และผู้ให้บริการที่บันทึกไว้</span>
+      </div>
+      <div class="field">
+        <label for="sPersona">คำแนะนำถึง AI ทุกครั้ง</label>
+        <textarea id="sPersona" rows="3" placeholder="เช่น เรียกฉันว่าพี่ ตอบสั้นที่สุด ใช้หน่วยเมตริก"></textarea>
+        <span class="hint">ส่งไปพร้อมทุกคำถาม (Live, แชท, แผนเช้า, สรุปเย็น) ไม่ใช้กับปุ่มทดสอบ AI</span>
+      </div>
+    </div>
+    <div class="card">
+      <h2>หน้าตาแอป</h2>
+      <div class="field">
+        <label for="sTheme">ธีม</label>
+        <select id="sTheme">
+          <option value="auto">ตามเครื่อง</option>
+          <option value="light">สว่าง</option>
+          <option value="dark">มืด</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="sFont">ขนาดตัวอักษร</label>
+        <select id="sFont">
+          <option value="90">เล็ก</option>
+          <option value="100">ปกติ</option>
+          <option value="115">ใหญ่</option>
+          <option value="130">ใหญ่มาก</option>
+        </select>
       </div>
     </div>
     <div class="row"><button class="btn primary" id="sSaveBtn" type="button">บันทึกการตั้งค่า</button></div>
