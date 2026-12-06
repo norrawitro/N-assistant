@@ -223,6 +223,36 @@ input[type=password]{width:100%;font:inherit;color:var(--ink);background:var(--b
 :root[data-theme="contrast"]{--bg:#000;--surface:#000;--ink:#fff;--muted:#e6e6e6;--line:#fff;--accent:#ffd400;--accent-ink:#000;--accent-soft:#332b00;--dusk:#9fd0ff;--dusk-soft:#001a33;--ok:#7dff9a;--warn:#ffb000;color-scheme:dark}
 :root[data-theme="contrast"] .card{border-width:2px}
 .user-hidden{display:none!important}
+/* long pages as a menu of sections */
+.sec-off{display:none!important}
+.sec-menu{gap:0;padding:8px 0}
+.sec-menu h2{padding:8px 16px 10px;margin:0}
+.sec-item{display:flex;align-items:center;gap:12px;width:100%;min-height:54px;padding:10px 16px;border:0;border-top:1px solid var(--line);background:transparent;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.sec-item:active{background:var(--line)}
+.sec-ic{width:28px;text-align:center;font-size:1.2rem}
+.sec-t{flex:1}
+.sec-go{color:var(--muted,#888);font-size:1.4rem}
+.sec-head{display:none;align-items:center;gap:12px}
+.panel.sec-open>.sec-head{display:flex}
+.panel.sec-open>.sec-menu{display:none}
+.panel:not(.sec-open)>.save-bar{display:none}
+.save-bar{position:sticky;bottom:0;z-index:5;background:var(--bg,var(--surface));padding:10px 0;flex-wrap:wrap;align-items:center;gap:10px;border-top:1px solid var(--line)}
+.save-bar .status{margin:0;flex:1 1 100%}
+.ai-row{flex-wrap:wrap}
+.ai-btns{display:flex;gap:6px;flex-wrap:wrap}
+.danger-btn{color:#c0392b}
+.kblist .kb-edit{font-size:.85rem}
+.kblist [data-edit][role="button"]{cursor:pointer}
+.tr-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px}
+.tr-bar select{max-width:40%}
+/* Live: answers as text only */
+.mute-btn[aria-pressed="true"]{background:var(--ink);color:var(--surface)}
+/* home page: each part fills one screen; features.js settles the scroll on whole screens (phones) */
+html.snap-live #p-live .live-hero{min-height:calc(100svh - var(--hero-top, 140px) - 20px);justify-content:center}
+html.snap-live #p-live>.card:not(.user-hidden){height:calc(100svh - 24px);box-sizing:border-box;margin-top:4px}
+html.snap-live #p-live .readcard .readbox{flex:1;height:auto;min-height:120px}
+html.snap-live #p-live #convoCard .convo{flex:1;max-height:none;min-height:0}
+@media (min-width:900px){.sec-menu,.sec-head,.save-bar{grid-column:1/-1}}
 /* tablet and landscape */
 @media (min-width:900px){
   .wrap{max-width:1180px}
@@ -310,9 +340,20 @@ pre.log{white-space:pre-wrap;word-break:break-word;max-height:320px;overflow:aut
       </button>
       <div class="seg" role="group" aria-label="วิธีตอบ">
         <button type="button" id="modeAi" aria-pressed="true">บอท + AI</button>
+        <button type="button" id="modeTr" aria-pressed="false">แปลภาษา</button>
         <button type="button" id="modeEcho" aria-pressed="false">พูดซ้ำ (ทดสอบ)</button>
       </div>
+      <div class="tr-bar" id="trBar" hidden>
+        <label for="trFrom">ฟัง</label><select id="trFrom"></select>
+        <button type="button" class="btn small-btn" id="trSwap" aria-label="สลับภาษา">⇄</button>
+        <label for="trTo">แปลเป็น</label><select id="trTo"></select>
+        <p class="small muted" style="flex-basis:100%;margin:0">ปิดเสียงตอบ (🔇) เพื่อให้ไมค์ฟังต่อเนื่องตลอด คำแปลจะขึ้นเป็นข้อความ</p>
+      </div>
       <label class="ai-pick" for="liveAi">AI ที่ใช้ตอบ <select id="liveAi"></select></label>
+      <div class="row" style="justify-content:center;gap:8px">
+        <button type="button" class="btn mute-btn" id="muteBtn" aria-pressed="false">🔊 ตอบด้วยเสียง</button>
+        <label class="btn" for="liveCam">📷 ถามจากภาพ</label><input type="file" id="liveCam" accept="image/*" capture="environment" hidden>
+      </div>
       <p class="live-status" id="liveStatus">เปิด Live แล้วพูดภาษาไทย</p>
       <p class="status-light idle" id="statusLight" aria-live="polite">ว่าง</p>
       <p class="small muted mono" id="micInfo" aria-live="off"></p>
@@ -366,6 +407,7 @@ pre.log{white-space:pre-wrap;word-break:break-word;max-height:320px;overflow:aut
         <button class="btn" id="kbNewBtn" type="button">พิมพ์เรื่องใหม่</button>
       </div>
       <div class="sec" id="kbNew" hidden>
+        <h3 id="kbNewTitle">พิมพ์เรื่องใหม่</h3>
         <div class="field"><label for="kbTitle">ชื่อเรื่อง</label><input type="text" id="kbTitle" placeholder="เช่น ข้อมูลบ้าน" autocomplete="off"></div>
         <div class="field"><label for="kbText">เนื้อหา</label><textarea id="kbText" rows="6" placeholder="ใช้ # หัวข้อ เพื่อแบ่งเป็นหัวข้อย่อยได้"></textarea></div>
         <div class="row"><button class="btn primary" id="kbSave" type="button">บันทึกเรื่องนี้</button><button class="btn" id="kbCancel" type="button">ยกเลิก</button></div>
@@ -383,6 +425,26 @@ pre.log{white-space:pre-wrap;word-break:break-word;max-height:320px;overflow:aut
       <div class="row"><button class="btn" id="semBuild" type="button">สร้างดัชนีความหมาย</button></div>
       <p class="status" id="semStatus"></p>
     </div>
+    <div class="card" id="imgCard">
+      <h3>วิเคราะห์ภาพ / อ่านข้อความจากภาพ</h3>
+      <p class="small muted">ถ่ายหรือเลือกรูป แล้วให้ AI อธิบายภาพหรืออ่านข้อความในภาพ ต้องใช้ AI ที่อ่านภาพได้ เช่น Claude, GPT-4o หรือ Ollama รุ่น qwen2.5vl / gemma3 / llava รูปจะถูกย่อแล้วส่งให้ AI ที่เลือกเท่านั้น</p>
+      <div class="row">
+        <label class="btn primary" for="imgCam">📷 ถ่ายภาพ</label><input type="file" id="imgCam" accept="image/*" capture="environment" hidden>
+        <label class="btn" for="imgPick">🖼️ เลือกรูป</label><input type="file" id="imgPick" accept="image/*" hidden>
+      </div>
+      <img id="imgPreview" alt="รูปที่เลือก" hidden style="max-width:100%;max-height:40vh;object-fit:contain;border-radius:var(--r);border:1px solid var(--line)">
+      <div class="field"><label for="imgTask">ต้องการ</label><select id="imgTask"><option value="describe">อธิบายภาพ</option><option value="ocr">อ่านข้อความในภาพ</option><option value="ask">ถามเอง</option></select></div>
+      <div class="field" id="imgQField" hidden><label for="imgQ">คำถามเกี่ยวกับภาพ</label><input type="text" id="imgQ" placeholder="เช่น ยานี้กินกี่เม็ด" autocomplete="off"></div>
+      <div class="field"><label for="imgAi">AI ที่ใช้</label><select id="imgAi"></select></div>
+      <div class="row"><button class="btn primary" id="imgBtn" type="button">วิเคราะห์ภาพ</button></div>
+      <p class="status" id="imgStatus"></p>
+      <textarea id="imgOut" rows="8" hidden aria-label="ผลการวิเคราะห์ภาพ"></textarea>
+      <div class="row" id="imgActions" hidden>
+        <button class="btn" id="imgToKb" type="button">เก็บลงคลังความรู้</button>
+        <button class="btn" id="imgCopy" type="button">คัดลอก</button>
+        <button class="btn" id="imgToRead" type="button">ส่งไปกล่องอ่าน/ถาม Live</button>
+      </div>
+    </div>
     <div class="card">
       <h3>ถอดเสียงจากไฟล์</h3>
       <p class="small muted">เลือกไฟล์บันทึกเสียงยาว (ไม่เกิน 25 MB) แล้วส่งให้บริการถอดเสียงของผู้ให้บริการที่บันทึกไว้ (OpenAI ใช้ whisper-1, Groq ใช้ whisper-large-v3) ไฟล์เสียงถูกส่งออกไปยังผู้ให้บริการนั้น</p>
@@ -399,6 +461,7 @@ pre.log{white-space:pre-wrap;word-break:break-word;max-height:320px;overflow:aut
     </div>
     <div class="card">
       <h3>เรื่องในคลัง <span class="muted small" id="kbCount"></span></h3>
+      <p class="small muted">แตะชื่อเรื่องหรือปุ่ม "แก้ไข" เพื่อเปิดดูและแก้เนื้อหา ปุ่ม × คือลบ</p>
       <ol class="kblist" id="kbList"></ol>
     </div>
     <div class="card">
@@ -683,8 +746,15 @@ pre.log{white-space:pre-wrap;word-break:break-word;max-height:320px;overflow:aut
         <div class="row"><button class="btn" id="voiceLoad" type="button">ดูเสียงที่มีในเครื่อง</button><button class="btn" id="voiceTest" type="button">ทดสอบเสียงบอทและ AI</button></div>
         <span class="hint" id="voiceStatus">ระหว่างที่ไลฟ์กำลังพูด แตะปุ่ม LIVE หรือกดปุ่มบนหูฟัง เพื่อหยุดพูดแล้วฟังทันที</span></div>
       <h3>หูฟัง</h3>
+      <p class="small muted">ตั้งไว้ล่วงหน้าได้เลย ไม่ต้องต่อหูฟังก่อน แอปจะใช้ค่าที่ตั้งไว้เองทุกครั้งที่ต่อหูฟัง (กดบันทึกด้านล่าง)</p>
+      <p class="small" id="headsetNow">ไม่ได้ต่อหูฟัง</p>
+      <label class="toggle"><input type="checkbox" id="sBtAuto"> ต่อหูฟัง Bluetooth แล้ว ใช้ไมค์และลำโพงของหูฟังเอง</label>
+      <label class="toggle"><input type="checkbox" id="sHeadsetLive"> ต่อหูฟังแล้ว เปิด Live ให้เอง</label>
+      <div class="field"><label for="sHeadsetBtn">กดปุ่มเล่น/หยุดบนหูฟัง</label>
+        <select id="sHeadsetBtn"><option value="live">เปิดหรือปิด Live</option><option value="mute">เปิดหรือปิดเสียงตอบ</option><option value="none">ไม่ทำอะไร</option></select>
+        <span class="hint">ขณะที่ไลฟ์กำลังพูด กดปุ่มบนหูฟังจะหยุดพูดแล้วฟังทันทีเสมอ</span></div>
       <button type="button" class="btn" id="btMicBtn" aria-pressed="false">ไมค์หูฟัง Bluetooth: ปิด</button>
-      <p class="small muted" id="btStatus">กดปุ่มเล่น/หยุดบนหูฟัง (สายหรือ Bluetooth) ขณะเปิดแอป เพื่อเปิดหรือปิด Live</p>
+      <p class="small muted" id="btStatus">ปุ่มนี้สลับไมค์ทันที (ต้องต่อหูฟังอยู่)</p>
     </div>
     <div class="card">
       <h2>แหล่งข้อมูลจากเว็บ</h2>
@@ -838,9 +908,22 @@ pre.log{white-space:pre-wrap;word-break:break-word;max-height:320px;overflow:aut
       <div class="field"><label for="tWeekly">สรุปรายสัปดาห์</label><select id="tWeekly"></select></div>
     </div>
     <div class="card">
-      <div class="row" style="justify-content:space-between"><h2>AI ทั้งหมด</h2><button class="link-btn" id="aiListRefresh" type="button">รีเฟรช</button></div>
-      <p class="small muted">ทดสอบทีละตัวว่าตอบได้ไหม ใช้กี่วินาที และกี่ token เพื่อเปรียบเทียบ</p>
+      <div class="row" style="justify-content:space-between"><h2>AI ทั้งหมด</h2><span class="row" style="gap:8px"><button class="btn primary small-btn" id="aiAdd" type="button">+ เพิ่ม AI</button><button class="link-btn" id="aiListRefresh" type="button">รีเฟรช</button></span></div>
+      <p class="small muted">ทดสอบทีละตัวว่าตอบได้ไหม ใช้กี่วินาที และกี่ token เพื่อเปรียบเทียบ กด "แก้ไข" เพื่อเปลี่ยนชื่อ ที่อยู่ token หรือโมเดล</p>
       <div class="hist" id="aiList"></div>
+    </div>
+    <div class="card" id="aiEditCard" hidden>
+      <h2 id="aeTitle">เพิ่ม AI</h2>
+      <p class="small muted">ผู้ให้บริการที่ใช้รูปแบบเดียวกับ OpenAI (OpenAI, OpenRouter, Groq, Gemini, Typhoon ฯลฯ) token เก็บแบบเข้ารหัสในเครื่องนี้เท่านั้น</p>
+      <div class="field"><label for="aeName">ชื่อที่แสดง (ผู้ใช้ / บัญชี)</label><input type="text" id="aeName" placeholder="เช่น OpenRouter ของฉัน" autocomplete="off"></div>
+      <div class="field"><label for="aePreset">ผู้ให้บริการ</label><select id="aePreset"></select></div>
+      <div class="field"><label for="aeUrl">ที่อยู่ API</label><input type="text" inputmode="url" id="aeUrl" placeholder="https://api.openai.com/v1" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+      <div class="field"><label for="aeKey">Token / API key</label>
+        <div class="row"><input type="password" id="aeKey" placeholder="sk-…" autocomplete="off" autocapitalize="off" spellcheck="false" style="flex:1;min-width:0"><button class="btn" id="aeShowKey" type="button">แสดง</button></div></div>
+      <div class="field"><label for="aeModel">ชื่อโมเดล</label><input type="text" id="aeModel" placeholder="เช่น gpt-4o-mini" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+      <label class="toggle"><input type="checkbox" id="aeMain"> ใช้เป็น AI หลัก</label>
+      <div class="row"><button class="btn primary" id="aeSave" type="button">บันทึก AI</button><button class="btn" id="aeCancel" type="button">ยกเลิก</button><button class="btn danger-btn" id="aeDel" type="button" hidden>ลบ AI นี้</button></div>
+      <p class="status" id="aeStatus"></p>
     </div>
     <div class="card">
       <h2>จัดการโมเดล Ollama</h2>

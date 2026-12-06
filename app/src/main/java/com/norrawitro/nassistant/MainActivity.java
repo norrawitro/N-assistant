@@ -35,6 +35,8 @@ import java.util.concurrent.Executors;
 public class MainActivity extends Activity {
     private static final int REQ_SAVE = 7001;
     private static final int REQ_FILE = 7005;
+    /** Where the camera app writes a photo taken for the page, while it is open. */
+    private Uri photoUri;
     private static final int REQ_WAKE_MIC = 7006;
     private String pendingWakeWord;
     /** The page's file input waiting for the system file picker. */
@@ -123,7 +125,28 @@ public class MainActivity extends Activity {
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
                 if (fileCallback != null) fileCallback.onReceiveValue(null);
                 fileCallback = callback;
-                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+                photoUri = null;
+                boolean images = false;
+                for (String t : params.getAcceptTypes()) if (t != null && t.startsWith("image/")) images = true;
+                // <input accept="image/*" capture>: take a photo with the camera app. The app declares no camera
+                // permission, so the camera app takes the picture and writes it to a file this app shares with it.
+                if (images && params.isCaptureEnabled()) {
+                    try {
+                        java.io.File dir = new java.io.File(getCacheDir(), "photos");
+                        dir.mkdirs();
+                        java.io.File f = new java.io.File(dir, "shot-" + System.currentTimeMillis() + ".jpg");
+                        photoUri = androidx.core.content.FileProvider.getUriForFile(MainActivity.this, getPackageName() + ".files", f);
+                        Intent cam = new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE);
+                        cam.putExtra(android.provider.MediaStore.EXTRA_OUTPUT, photoUri);
+                        cam.setClipData(android.content.ClipData.newRawUri("photo", photoUri));
+                        cam.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        startActivityForResult(cam, REQ_FILE);
+                        return true;
+                    } catch (Exception e) {
+                        photoUri = null; // no camera app: fall back to picking a picture
+                    }
+                }
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(images ? "image/*" : "*/*");
                 i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
                 try {
                     startActivityForResult(i, REQ_FILE);
@@ -323,6 +346,27 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             media = null;
         }
+        // Headsets coming and going: the page applies the headset settings chosen in advance (Bluetooth microphone).
+        // Android reports the headsets already connected right after registering, so they are applied at start too.
+        try {
+            android.media.AudioManager am = getSystemService(android.media.AudioManager.class);
+            if (am != null) am.registerAudioDeviceCallback(new android.media.AudioDeviceCallback() {
+                @Override public void onAudioDevicesAdded(android.media.AudioDeviceInfo[] d) { emitHeadset(d, true); }
+                @Override public void onAudioDevicesRemoved(android.media.AudioDeviceInfo[] d) { emitHeadset(d, false); }
+            }, main);
+        } catch (Exception ignored) {}
+    }
+
+    private void emitHeadset(android.media.AudioDeviceInfo[] devices, boolean added) {
+        boolean bt = false, wired = false;
+        for (android.media.AudioDeviceInfo d : devices) {
+            int t = d.getType();
+            if (t == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO || t == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+                    || (Build.VERSION.SDK_INT >= 31 && t == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET)) bt = true;
+            if (t == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET || t == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+                    || t == android.media.AudioDeviceInfo.TYPE_USB_HEADSET) wired = true;
+        }
+        if (bt || wired) emit("audioDevice", "{\"added\":" + added + ",\"bt\":" + bt + ",\"wired\":" + wired + "}");
     }
 
     /** True while the app is on screen with Live listening, so the wake-word listener leaves the microphone alone. */
@@ -443,6 +487,8 @@ public class MainActivity extends Activity {
 
     /** Speed of Live's spoken answers, from Settings. */
     private float liveRateValue = 1f;
+    private boolean liveMuted;
+    private String liveListenLang = "th-TH", liveSpeakLang = "";
     /** Whether the recognizer's start tone is heard (Settings). Off by default. */
     private boolean liveToneOn = false;
     private long quietMs = 2000;
@@ -474,6 +520,8 @@ public class MainActivity extends Activity {
         live.setSilence(quietMs, marginDb);
         live.setPreferOffline(preferOffline);
         live.setVoice(voiceName);
+        live.setReplyMuted(liveMuted);
+        live.setLanguages(liveListenLang, liveSpeakLang);
         live.start();
     }
 
@@ -503,7 +551,10 @@ public class MainActivity extends Activity {
             fileCallback = null;
             if (cb == null) return;
             Uri[] picked = null;
-            if (resultCode == RESULT_OK && data != null) {
+            if (photoUri != null) { // a photo from the camera: it is in the file, not in the result
+                if (resultCode == RESULT_OK) picked = new Uri[]{photoUri};
+                photoUri = null;
+            } else if (resultCode == RESULT_OK && data != null) {
                 if (data.getClipData() != null) {
                     picked = new Uri[data.getClipData().getItemCount()];
                     for (int k = 0; k < picked.length; k++) picked[k] = data.getClipData().getItemAt(k).getUri();
@@ -770,7 +821,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void liveMode(String mode) {
             main.post(() -> {
-                boolean echo = !"ai".equals(mode);
+                boolean echo = "echo".equals(mode); // "ai" and "translate": the page answers
                 liveEcho = echo;
                 if (live != null) live.setEcho(echo);
             });
@@ -787,6 +838,21 @@ public class MainActivity extends Activity {
         public void liveSetRate(double rate) {
             liveRateValue = (float) rate;
             main.post(() -> { if (live != null) live.setRate(liveRateValue); });
+        }
+
+        /** Silent replies (text only, the microphone stays open). */
+        @JavascriptInterface
+        public void liveSetMuted(boolean m) {
+            liveMuted = m;
+            main.post(() -> { if (live != null) live.setReplyMuted(liveMuted); });
+        }
+
+        /** Listening and speaking languages, e.g. "en-US" and "th-TH" for translation mode; empty: Thai. */
+        @JavascriptInterface
+        public void liveSetLanguages(String listen, String speak) {
+            liveListenLang = listen == null || listen.isEmpty() ? "th-TH" : listen;
+            liveSpeakLang = speak == null ? "" : speak;
+            main.post(() -> { if (live != null) live.setLanguages(liveListenLang, liveSpeakLang); });
         }
 
         @JavascriptInterface

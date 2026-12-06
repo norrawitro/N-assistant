@@ -484,6 +484,11 @@ public class AiService extends Service {
     private void notifyDone(JSONObject res) {
         boolean ok = res.optBoolean("ok");
         String kind = res.optString("kind");
+        if ("translate".equals(kind)) return; // a translation is only useful while the person is looking
+        if ("image".equals(kind)) {
+            notifyText(this, ok ? "วิเคราะห์ภาพเสร็จแล้ว" : "วิเคราะห์ภาพไม่สำเร็จ", ok ? replyPreview(res.optString("text")) : res.optString("error"));
+            return;
+        }
         boolean evening = "reflection".equals(kind);
         boolean live = "live".equals(kind);
         boolean chat = "chat".equals(kind) || live;

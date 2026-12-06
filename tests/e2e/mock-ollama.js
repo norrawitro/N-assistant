@@ -1,5 +1,6 @@
 // A stand-in for Ollama, for the emulator test (tests/e2e/smoke.js). No AI: fixed answers.
-// Serves /api/tags, /api/chat (plain and streaming), /api/embed, /api/pull, /api/delete. PORT env, default 11500.
+// Serves /api/tags, /api/chat (plain and streaming; translation and picture questions get their own fixed
+// answers), /api/embed, /api/pull, /api/delete. PORT env, default 11500.
 // Every request is appended to requests.log next to this file.
 const http = require("http"), fs = require("fs"), path = require("path");
 const LOG = path.join(__dirname, "requests.log");
@@ -39,9 +40,12 @@ http.createServer((req, res) => {
     }
     if (req.method === "POST" && req.url === "/api/chat") {
       const content = (j.messages && j.messages[0] && j.messages[0].content) || "";
-      log({ path: "/api/chat", model: j.model, stream: !!j.stream, head: content.slice(0, 200) });
+      const images = (j.messages && j.messages[0] && j.messages[0].images) || [];
+      log({ path: "/api/chat", model: j.model, stream: !!j.stream, head: content.slice(0, 200), tail: content.slice(-300), images: images.length });
       const weekly = content.includes("สรุปสัปดาห์นี้");
-      const text = weekly ? "สรุปทดสอบ สัปดาห์นี้ทำได้ดี" : JSON.stringify({ reply: "คำตอบทดสอบแบบทยอยส่งจาก " + j.model, reminders: [], open: "" });
+      const text = images.length ? "ภาพทดสอบ: แมวสีส้มนั่งบนโต๊ะ"
+        : content.startsWith("Translate the following") ? "สวัสดี คุณสบายดีไหม (แปลทดสอบ)"
+        : weekly ? "สรุปทดสอบ สัปดาห์นี้ทำได้ดี" : JSON.stringify({ reply: "คำตอบทดสอบแบบทยอยส่งจาก " + j.model, reminders: [], open: "" });
       if (!j.stream) return setTimeout(() => json({ message: { role: "assistant", content: text }, done: true, eval_count: 42 }), 1200);
       res.setHeader("content-type", "application/x-ndjson");
       const parts = [], n = 5;

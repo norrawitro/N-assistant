@@ -49,12 +49,12 @@ function evaluate(expression, timeout = 20000) {
     ws.send(JSON.stringify({ id, method: "Runtime.evaluate", params: { expression, awaitPromise: true, returnByValue: true } }));
   });
 }
-/** Polls an expression until it is truthy. */
+/** Polls an expression in the page (or a function here) until it is truthy. */
 async function until(expression, ms = 20000) {
   const end = Date.now() + ms;
   let last;
-  while (Date.now() < end) { try { last = await evaluate(expression); if (last) return last; } catch {} await sleep(400); }
-  throw new Error("never true: " + expression.slice(0, 120) + " (last " + JSON.stringify(last) + ")");
+  while (Date.now() < end) { try { last = typeof expression === "function" ? await expression() : await evaluate(expression); if (last) return last; } catch {} await sleep(400); }
+  throw new Error("never true: " + String(expression).slice(0, 120) + " (last " + JSON.stringify(last) + ")");
 }
 const type = text => evaluate(`(() => { const t = document.getElementById("readText"); t.value = ${JSON.stringify(text)}; document.getElementById("typeSend").click(); return true; })()`);
 const lastConvo = who => evaluate(`(() => { const c = JSON.parse(localStorage.getItem("nLiveConvo") || "[]").filter(m => m.who === ${JSON.stringify(who)}); return c[c.length - 1] || null; })()`);
@@ -80,7 +80,7 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
   adb("reverse", "tcp:11434", "tcp:" + PORT);
   adb("shell", "am", "start", "-n", PKG + "/com.norrawitro.nassistant.MainActivity");
   await connect();
-  await until("!!window.NApp && document.readyState === 'complete'");
+  await until("!!window.NApp && document.readyState === 'complete'", 60000); // a cold emulator can take a while
 
   await check("first-run steps appear on a fresh install", async () => {
     await until("!document.getElementById('onboard').hidden");
@@ -210,6 +210,135 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
     await until(`!document.getElementById("p-live").hidden`);
     await sleep(1500);
     await evaluate(`if (document.getElementById("liveSwitch").getAttribute("aria-checked") === "true") window.Android.liveStop(); true`);
+  });
+
+  // ---------- the tester's 10 items (2026-12-07) ----------
+  await check("1. no internet search without a search word; with one the web goes first", async () => {
+    await evaluate(`NApp.showTab("live"); NApp.setLiveMode("ai"); true`);
+    await sleep(3000); // earlier answers finish first
+    const chats = () => requests().filter(r => r.path === "/api/chat").length;
+    let before = chats();
+    await type("ประวัติวัดพระแก้วเป็นอย่างไร");
+    await until(() => chats() > before, 6000).catch(() => {});
+    assert(chats() > before, "the AI was not asked at once: " + JSON.stringify(await evaluate(`JSON.parse(localStorage.getItem("nLiveConvo") || "[]").slice(-3).map(m => m.who + ": " + m.text.slice(0, 60))`)));
+    await sleep(4000);
+    before = chats();
+    await type("ค้นหาประวัติวัดอรุณ");
+    await sleep(1500);
+    assert(chats() === before, "asked the AI before searching the web");
+    // The web answers (src วิกิพีเดีย) or, when no site has it, the AI is asked afterwards.
+    const ans = await until(`(() => { const c = JSON.parse(localStorage.getItem("nLiveConvo") || "[]"); const i = c.map(m => m.text).lastIndexOf("ค้นหาประวัติวัดอรุณ"); return c.slice(i + 1).find(m => m.who === "bot" && /วิกิพีเดีย|เว็บ/.test((m.src || "") + m.text)) || (c.slice(i + 1).some(m => m.who === "app") && "ai"); })()`, 40000);
+    console.log("    search answered by:", typeof ans === "string" ? ans : (ans.src || "") + " " + ans.text.slice(0, 60));
+  });
+
+  await check("7. mute button: answers as text only", async () => {
+    await evaluate(`document.getElementById("muteBtn").click(); true`);
+    const r = await evaluate(`({ ls: localStorage.getItem("nassistant.liveMuted"), pressed: document.getElementById("muteBtn").getAttribute("aria-pressed"), muted: NApp.repliesMuted() })`);
+    assert(r.ls === "1" && r.pressed === "true" && r.muted, JSON.stringify(r));
+    await evaluate(`document.getElementById("muteBtn").click(); true`);
+    assert(!(await evaluate(`NApp.repliesMuted()`)), "did not unmute");
+  });
+
+  await check("2. headset settings chosen in advance, applied when a headset connects", async () => {
+    await evaluate(`(() => { const $ = id => document.getElementById(id); $("sBtAuto").checked = true; $("sHeadsetBtn").value = "mute"; $("sSaveBtn").click(); return true; })()`);
+    const s = await evaluate(`NApp.settings()`);
+    assert(s.btAuto === true && s.headsetBtn === "mute", JSON.stringify({ bt: s.btAuto, btn: s.headsetBtn }));
+    await evaluate(`window.__native("audioDevice", { added: true, bt: false, wired: true }); true`);
+    assert((await evaluate(`document.getElementById("headsetNow").textContent`)).includes("หูฟังแบบสาย"), "headset not shown");
+    await evaluate(`window.__native("headset", null); true`);
+    assert(await evaluate(`NApp.repliesMuted()`), "headset button did not toggle mute");
+    await evaluate(`window.__native("headset", null); document.getElementById("sHeadsetBtn").value = "live"; document.getElementById("sSaveBtn").click(); true`);
+  });
+
+  await check("9. weather for a place and a day, without the word ค้นหา", async () => {
+    await evaluate(`NApp.showTab("live"); true`);
+    await type("อากาศที่เชียงใหม่พรุ่งนี้เป็นยังไง");
+    const bot = await until(`(() => { const c = JSON.parse(localStorage.getItem("nLiveConvo") || "[]").filter(m => m.who === "bot" && String(m.src || "").startsWith("สภาพอากาศ")); return c[c.length - 1] || null; })()`, 20000);
+    console.log("    weather answer:", bot.text);
+    assert(/เชียงใหม่|ไม่สำเร็จ/.test(bot.text), bot.text);
+  });
+
+  await check("5. settings and knowledge pages are menus of sections", async () => {
+    await evaluate(`NApp.showTab("settings"); true`);
+    const r = await evaluate(`(() => { const p = document.getElementById("p-settings"); const cards = [...p.querySelectorAll(":scope > .card[data-sec]")]; return { menu: getComputedStyle(document.getElementById("settingsMenu")).display !== "none", shown: cards.filter(c => getComputedStyle(c).display !== "none").length, items: document.querySelectorAll("#settingsMenu .sec-item").length }; })()`);
+    assert(r.menu && r.shown === 0 && r.items >= 10, JSON.stringify(r));
+    await evaluate(`document.querySelector('#settingsMenu [data-sec-open="ailist"]').click(); true`);
+    const open = await evaluate(`({ list: document.getElementById("aiList").offsetParent !== null, alarm: document.getElementById("sWake").offsetParent !== null, save: document.getElementById("sSaveBtn").offsetParent !== null })`);
+    assert(open.list && !open.alarm && open.save, JSON.stringify(open));
+    assert(await evaluate(`window.__back()`), "Back not handled");
+    assert(await evaluate(`getComputedStyle(document.getElementById("settingsMenu")).display !== "none"`), "Back did not return to the menu");
+    await evaluate(`NApp.showTab("kb"); true`);
+    assert((await evaluate(`document.querySelectorAll("#kbMenu .sec-item").length`)) >= 6, "kb menu");
+    assert(!(await evaluate(`[...document.querySelectorAll("#settingsMenu .sec-item, #kbMenu .sec-item")].some(b => b.dataset.secOpen === "other")`)), "a card has no section");
+  });
+
+  await check("6. the home page snaps to whole screens", async () => {
+    await evaluate(`NApp.showTab("live"); true`);
+    await sleep(300);
+    const r = await evaluate(`({ snap: document.documentElement.classList.contains("snap-live"), h: document.getElementById("convoCard").getBoundingClientRect().height, vh: innerHeight })`);
+    assert(r.snap && Math.abs(r.h - (r.vh - 24)) < 30, JSON.stringify(r));
+    // Stopped part-way down: it settles on the next screen (the reading card at the top of the display).
+    await evaluate(`window.scrollTo(0, 0); true`); await sleep(800);
+    await evaluate(`window.scrollTo(0, Math.round(innerHeight * 0.4)); true`);
+    await sleep(1500);
+    const top = await evaluate(`Math.round(document.querySelector("#p-live .readcard").getBoundingClientRect().top)`);
+    assert(Math.abs(top) <= 8, "reading card top at " + top);
+    await evaluate(`window.scrollTo(0, 0); true`);
+    await evaluate(`NApp.showTab("settings"); true`);
+    assert(!(await evaluate(`document.documentElement.classList.contains("snap-live")`)), "snapping outside the home page");
+  });
+
+  await check("3. AI list: add, edit and delete an AI", async () => {
+    await evaluate(`NApp.openSection("settings", "ailist"); document.getElementById("aiAdd").click(); true`);
+    assert(await evaluate(`!document.getElementById("aiEditCard").hidden`), "editor did not open");
+    await evaluate(`(() => { const $ = id => document.getElementById(id); $("aeName").value = "ทดสอบ e2e"; $("aeUrl").value = "https://api.example.com/v1"; $("aeKey").value = "sk-e2e"; $("aeModel").value = "model-one"; $("aeSave").click(); return true; })()`);
+    const p = await until(`NApp.profiles().find(p => p.name === "ทดสอบ e2e")`);
+    assert(p.model === "model-one" && p.key === "sk-e2e", JSON.stringify(p));
+    await evaluate(`document.querySelector('#aiList [data-edit="p:${p.id}"]').click(); true`);
+    assert((await evaluate(`document.getElementById("aeModel").value`)) === "model-one", "editor not filled");
+    await evaluate(`document.getElementById("aeModel").value = "model-two"; document.getElementById("aeSave").click(); true`);
+    await until(`NApp.profiles().find(x => x.id === "${p.id}").model === "model-two"`);
+    assert((await evaluate(`NApp.profiles().length`)) === 1, "edit made a copy");
+    await evaluate(`window.confirm = () => true; document.querySelector('#aiList [data-del="p:${p.id}"]').click(); true`);
+    await until(`!NApp.profiles().some(x => x.id === "${p.id}")`);
+  });
+
+  await check("4. knowledge: open an entry, edit it, save", async () => {
+    await evaluate(`NApp.addKbFile("เบอร์ช่าง", "ช่างแอร์ 081-111-1111", "typed"); NApp.showTab("kb"); NApp.openSection("kb", "manage"); true`);
+    const id = await evaluate(`NApp.kbFiles().find(f => f.title === "เบอร์ช่าง").id`);
+    await evaluate(`document.querySelector('#kbList button[data-edit="${id}"]').click(); true`);
+    await sleep(300);
+    const r = await evaluate(`({ open: !document.getElementById("kbNew").hidden, text: document.getElementById("kbText").value, sec: !document.querySelector('#p-kb .card[data-sec="add"]').classList.contains("sec-off") })`);
+    assert(r.open && r.text === "ช่างแอร์ 081-111-1111" && r.sec, JSON.stringify(r));
+    await evaluate(`document.getElementById("kbText").value = "ช่างแอร์ 089-999-9999"; document.getElementById("kbSave").click(); true`);
+    const f = await evaluate(`NApp.kbFiles().filter(f => f.title === "เบอร์ช่าง")`);
+    assert(f.length === 1 && f[0].id === id && f[0].text === "ช่างแอร์ 089-999-9999", JSON.stringify(f));
+  });
+
+  await check("8. translation mode: heard English, shown in Thai", async () => {
+    await evaluate(`NApp.showTab("live"); document.getElementById("modeTr").click(); true`);
+    assert(await evaluate(`!document.getElementById("trBar").hidden && document.getElementById("trFrom").value === "en-US" && document.getElementById("trTo").value === "th-TH"`), "language bar");
+    await evaluate(`window.__native("liveHeard", "hello how are you"); true`);
+    const m = await until(`(() => { const c = JSON.parse(localStorage.getItem("nLiveConvo") || "[]").filter(m => m.who === "app" && String(m.src || "").startsWith("แปล")); return c[c.length - 1] || null; })()`, 20000);
+    assert(m.text.includes("สวัสดี") && m.src === "แปล อังกฤษ → ไทย", JSON.stringify(m));
+    assert(requests().some(r => r.path === "/api/chat" && r.head.startsWith("Translate the following English")), "no translation request");
+    await evaluate(`document.getElementById("modeAi").click(); true`);
+    assert(await evaluate(`document.getElementById("trBar").hidden`), "bar still shown");
+  });
+
+  await check("10. picture: describe a photo with the AI", async () => {
+    await evaluate(`NApp.showTab("kb"); NApp.openSection("kb", "image"); true`);
+    await evaluate(`(async () => {
+      const c = document.createElement("canvas"); c.width = 320; c.height = 200; const g = c.getContext("2d");
+      g.fillStyle = "#f80"; g.fillRect(0, 0, 320, 200); g.fillStyle = "#000"; g.font = "40px sans-serif"; g.fillText("TEST 123", 40, 110);
+      const blob = await new Promise(r => c.toBlob(r, "image/png"));
+      const dt = new DataTransfer(); dt.items.add(new File([blob], "t.png", { type: "image/png" }));
+      const inp = document.getElementById("imgPick"); inp.files = dt.files; inp.dispatchEvent(new Event("change")); return true; })()`);
+    await until(`!document.getElementById("imgPreview").hidden`);
+    await evaluate(`document.getElementById("imgTask").value = "ocr"; document.getElementById("imgBtn").click(); true`);
+    await until(`document.getElementById("imgOut").value.includes("ภาพทดสอบ")`, 20000);
+    const req = requests().filter(r => r.path === "/api/chat" && r.images > 0).pop();
+    assert(req && req.head.startsWith("อ่านข้อความทั้งหมดในภาพ"), JSON.stringify(req));
   });
 
   await check("delete everything", async () => {

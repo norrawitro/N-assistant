@@ -28,7 +28,27 @@ test("journal, weekly, driving mode, morning summary, weather", () => {
   assert.deepEqual(C.parse("เปิดโหมดขับรถ"), { type: "drive", on: true });
   assert.deepEqual(C.parse("ปิดโหมดขับรถ"), { type: "drive", on: false });
   assert.deepEqual(C.parse("อ่านสรุปเช้า"), { type: "morning" });
-  assert.deepEqual(C.parse("อากาศวันนี้เป็นยังไง"), { type: "weather" });
+  assert.deepEqual(C.parse("อากาศวันนี้เป็นยังไง"), { type: "weather", place: "", day: 0 });
+});
+
+test("weather for any place and day", () => {
+  const sun = new Date("2026-12-06T09:00:00"); // a Sunday
+  const w = t => C.weather(t, sun);
+  assert.deepEqual(w("อากาศที่เชียงใหม่พรุ่งนี้เป็นยังไง"), { type: "weather", place: "เชียงใหม่", day: 1 });
+  assert.deepEqual(w("ขอนแก่นมะรืนนี้ร้อนไหม"), { type: "weather", place: "ขอนแก่น", day: 2 });
+  assert.deepEqual(w("วันเสาร์นี้ภูเก็ตอากาศเป็นไง"), { type: "weather", place: "ภูเก็ต", day: 6 });
+  assert.deepEqual(w("กรุงเทพตอนนี้กี่องศา"), { type: "weather", place: "กรุงเทพ", day: 0 });
+  assert.deepEqual(w("พรุ่งนี้ฝนจะตกไหม"), { type: "weather", place: "", day: 1 });
+  assert.equal(w("ทำไมฝนตกบ่อย"), null);
+  assert.equal(C.dayLabel(1, sun), "พรุ่งนี้");
+  assert.equal(C.dayLabel(6, sun), "วันเสาร์");
+});
+
+test("the internet only when a search is asked for", () => {
+  for (const t of ["ค้นหาประวัติวัดพระแก้ว", "ช่วยหาข้อมูลเรื่องแมวหน่อย", "search ราคาทอง", "ราคาทองวันนี้ในเน็ต", "เสิร์ชร้านกาแฟ"]) assert.equal(C.wantsWeb(t), true, t);
+  for (const t of ["แมวกินอะไรได้บ้าง", "ปัญหาคืออะไร", "ค้นในคลังความรู้ เบอร์ช่าง", "ประวัติวัดพระแก้ว"]) assert.equal(C.wantsWeb(t), false, t);
+  assert.equal(C.webQuery("ค้นหาประวัติวัดพระแก้ว"), "ประวัติวัดพระแก้ว");
+  assert.equal(C.webQuery("ช่วยหาข้อมูลเรื่องแมวหน่อย"), "แมว");
 });
 
 test("does not take over what the quick bot already handles", () => {

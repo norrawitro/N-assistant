@@ -999,3 +999,58 @@ Nothing below is built. Pick one at a time when there is quota again.
   test build updates from. New `e2e` job runs `tests/e2e/smoke.js` on an emulator (does not block the release).
 - Tests: 25 unit tests pass; emulator test 20/20 (mock Ollama). Not tested: real AI, voice, Bluetooth, biometrics,
   widget on a home screen, Wear OS/Auto, real transcription, real weather and calendar, a real phone.
+
+## 2026-12-07: fixes from testing N-assistant Test (10 items)
+The tester's list, fixed in three phases. Each phase is added here when it is done.
+
+Phase 1:
+- 1. The internet is used only when asked: Live looks things up on the web (Wikipedia and the sites in Settings)
+  only when the sentence has a search word (ค้นหา, ค้น, หาข้อมูล, ช่วยหา, ลองหา, เสิร์ช, search, ในเน็ต ...).
+  The search word is removed before searching. Without one, the bot or the AI answers by itself.
+  "ค้นในคลังความรู้" stays in the app. (`NCmds.wantsWeb`, `NCmds.webQuery`, tested.)
+- 7. Live mute button (🔊/🔇): answers are shown as text only. Nothing is synthesized or played, and the microphone
+  is never closed for an answer, so the next sentence is heard at once. Driving mode turns it off.
+  (`LiveVoice.setReplyMuted`, bridge `liveSetMuted`.)
+- 2. Headset settings can be chosen in advance: use the Bluetooth headset's mic when it connects, start Live when
+  a headset connects, and what the headset button does (Live on/off, mute on/off, nothing). The app watches
+  headsets connecting (AudioDeviceCallback -> `audioDevice` event) and applies them.
+- 9. Weather for any place and up to 6 days ahead ("อากาศที่เชียงใหม่พรุ่งนี้", "ขอนแก่นมะรืนนี้ร้อนไหม"),
+  from Open-Meteo without the word ค้นหา. No place named: the morning-summary place, else it asks which place.
+  MCP is not used: the Android app cannot call MCP servers. (`NCmds.weather`, tested.)
+- Live can listen in another language (`liveSetLanguages`), and the native "echo" mode is now only "echo"
+  (prepares translation mode).
+
+Phase 2:
+- 5. Settings and the knowledge page are now menus: only the section names are listed (with an icon), a tap opens
+  one section, the "‹ ตั้งค่า" button or Android Back returns to the list. Settings has 12 sections (the AI list
+  and the main AI connection are separate entries); the save button stays at the bottom of every section.
+  Built from the existing cards by their headings in `features.js` (`SECTIONS`, `N.openSection`), so no card was
+  moved in index.html. A card that matches no section would show up under "อื่นๆ" (the e2e test checks none does).
+- 6. Home page: each part (Live, reading box, conversation) is one screen high, and after a swipe the page settles
+  on the next screen in that direction, never half-way. Done in JS (`settle()`), not CSS scroll-snap: scroll-snap
+  got stuck when the Live screen is taller than the display (translation bar, small phones). Inside a taller
+  Live screen it scrolls freely. Phones only (tablet layout and driving mode unchanged).
+- 3. AI list: every AI has Test and Edit, saved providers also Delete, and "+ เพิ่ม AI" opens a form: display
+  name, provider preset, API address, token (hidden, show button), model name, "use as main AI". Built-in AIs
+  (on-device, Claude, GitHub MD) open the main AI settings instead.
+- 4. Knowledge: each entry has "แก้ไข" (or tap its title) to open and edit its title and text; it keeps its id.
+  Semantic search ignores entries that changed since the index was built.
+
+Phase 3:
+- 8. Translation mode in Live ("แปลภาษา"): pick the language heard and the language to show (16 languages, swap
+  button). The microphone listens in the first language; each sentence goes to the chosen AI with a
+  translate-only prompt (no persona) and the translation appears (and is spoken in that language unless muted).
+  With replies muted the microphone stays open all the time. Translations never raise a notification.
+- 10. Pictures: a new section in the knowledge page takes a photo (camera app through the FileProvider; the app
+  declares no camera permission, so none is asked) or picks one, shrinks it to 1600 px JPEG and asks the AI to
+  describe it, read all its text, or answer a typed question. Result: copy, save to the knowledge base, or send
+  to the reading box. Live also has "📷 ถามจากภาพ": take a photo and the AI describes it in the conversation.
+  Works with Claude, OpenAI-style providers and Ollama vision models; not with the GitHub MD channel. Thai text
+  in photos needs a vision AI (ML Kit's offline text recognition has no Thai).
+
+Tests: 27 unit tests pass (new: weather sentences, search words). Emulator test (`tests/e2e/smoke.js`, mock
+Ollama that also answers translation and picture requests) 30/30, including one check per item above; the
+weather check used the real Open-Meteo service. Swipes on the home page were also checked by hand on the
+emulator (normal and translation mode, down and up).
+Not tested: a real headset (Bluetooth or wired), real microphone and speech, a real camera photo, a real vision
+or translation AI, a real phone.

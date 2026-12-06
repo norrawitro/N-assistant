@@ -70,6 +70,25 @@ final class LiveVoice implements RecognitionListener, TextToSpeech.OnInitListene
     /** Ask the recognizer to work on the phone itself (needs the Thai offline speech pack). */
     private boolean preferOffline;
     void setPreferOffline(boolean on) { preferOffline = on; }
+    /**
+     * Silent replies: answers are shown as text only. Nothing is synthesized or played, and the microphone is never
+     * closed for an answer, so the next sentence is heard right away (Live's mute button and translation mode).
+     */
+    private boolean replyMuted;
+    void setReplyMuted(boolean m) {
+        replyMuted = m;
+        if (m && tts != null && speaking > 0 && !reading) { try { tts.stop(); } catch (Exception ignored) {} speaking = 0; pendingSay = null; relisten(100); }
+    }
+    boolean isReplyMuted() { return replyMuted; }
+    /** The language the microphone listens for ("th-TH" by default; translation mode changes it). */
+    private String listenLang = "th-TH";
+    /** The language answers are spoken in; empty: Thai with the chosen voice. */
+    private String speakLang = "";
+    void setLanguages(String listen, String speak) {
+        listenLang = listen == null || listen.isEmpty() ? "th-TH" : listen;
+        speakLang = speak == null ? "" : speak;
+        if (listening) { cancelRec(); relisten(150); }
+    }
     private final StringBuilder held = new StringBuilder(); // what the person said, not yet given to the page
     private String pendingSay;                              // an answer waiting for silence before it is spoken
     private boolean quietArmed;
@@ -105,6 +124,7 @@ final class LiveVoice implements RecognitionListener, TextToSpeech.OnInitListene
             held.setLength(0);
             main.removeCallbacks(listenTask);
             cancelRec();
+            if (replyMuted) { ev.heard(text); listen(); return; } // silent replies: keep the microphone open
             ev.heard(text);
             if (echo) { pendingSay = text; speakPending(); return; } // round 1: say back exactly what was heard
             // The page answers through answer(). Until then the phone waits in thinking.
@@ -216,6 +236,7 @@ final class LiveVoice implements RecognitionListener, TextToSpeech.OnInitListene
         thinking = false;
         main.removeCallbacks(pageTimeout);
         String t = text == null ? "" : text.trim();
+        if (replyMuted) { if (speaking == 0 && !listening) relisten(0); return; } // shown as text only: nothing to say
         if (t.isEmpty()) { if (speaking == 0) relisten(200); return; }
         if (speaking > 0) { say(t); return; } // already speaking: queue behind it
         pendingSay = t;
@@ -273,8 +294,8 @@ final class LiveVoice implements RecognitionListener, TextToSpeech.OnInitListene
         if (!on || rec == null || listening) return;
         Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "th-TH");
-        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "th-TH");
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, listenLang);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, listenLang);
         i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
         i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
         i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, ctx.getPackageName());
@@ -304,6 +325,10 @@ final class LiveVoice implements RecognitionListener, TextToSpeech.OnInitListene
         cancelRec();
         ev.state("speaking", "กำลังพูด…");
         try { tts.setSpeechRate(rate); tts.setPitch(pitch); } catch (Exception ignored) {}
+        try {
+            if (!speakLang.isEmpty() && !speakLang.startsWith("th")) tts.setLanguage(java.util.Locale.forLanguageTag(speakLang));
+            else { tts.setLanguage(THAI); applyVoice(); }
+        } catch (Exception ignored) {}
         String id = "u" + (++utterance);
         int r = tts.speak(text, speaking > 0 ? TextToSpeech.QUEUE_ADD : TextToSpeech.QUEUE_FLUSH, null, id);
         if (r == TextToSpeech.SUCCESS) speaking++;

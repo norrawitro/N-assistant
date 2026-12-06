@@ -173,9 +173,10 @@ ${jLines || "(ไม่มี)"}
     if (r.type === "drive") { setDrive(r.on); say(r.on ? "เปิดโหมดขับรถแล้วครับ พูดได้เลย ไม่ต้องดูจอ" : "ปิดโหมดขับรถแล้วครับ", "คำสั่ง"); return true; }
     if (r.type === "morning") { morningSummary(true); return true; }
     if (r.type === "weather") {
-      if (!S().weatherPlace) return false; // no place set: let the AI answer as before
+      const place = r.place || String(S().weatherPlace || "").trim();
       if (S().offline) { say("โหมดออฟไลน์เปิดอยู่ จึงดูสภาพอากาศไม่ได้ครับ", "คำสั่ง"); return true; }
-      weatherText().then(w => say(w || "ดูสภาพอากาศไม่สำเร็จครับ", "สภาพอากาศ"));
+      if (!place) { say("ที่ไหนครับ บอกชื่อจังหวัดหรือเมืองด้วย เช่น อากาศที่เชียงใหม่พรุ่งนี้ หรือตั้งเมืองของคุณไว้ในตั้งค่า สรุปตอนเช้า", "สภาพอากาศ"); return true; }
+      weatherText(place, r.day || 0).then(w => say(w || "ดูสภาพอากาศไม่สำเร็จครับ", "สภาพอากาศ (Open-Meteo)"));
       return true;
     }
     return false;
@@ -199,15 +200,71 @@ ${jLines || "(ไม่มี)"}
     const box = $("aiList"); if (!box) return;
     box.textContent = "";
     for (const c of N.aiChoices()) {
-      const d = document.createElement("div"); d.className = "day";
+      const d = document.createElement("div"); d.className = "day ai-row";
       d.innerHTML = `<span class="d">${c.id === N.currentChoice() ? "หลัก" : "AI"}</span><div class="s">${esc(c.label)}<div class="small muted" data-st="${esc(c.id)}">${esc(modelTests[c.id] || "ยังไม่ได้ทดสอบ")}</div></div>`;
-      const b = document.createElement("button"); b.className = "btn small-btn"; b.type = "button"; b.textContent = "ทดสอบ"; b.dataset.test = c.id;
-      d.appendChild(b); box.appendChild(d);
+      const btns = document.createElement("div"); btns.className = "ai-btns";
+      const mk = (text, key, cls) => { const b = document.createElement("button"); b.className = "btn small-btn" + (cls ? " " + cls : ""); b.type = "button"; b.textContent = text; b.dataset[key] = c.id; btns.appendChild(b); };
+      mk("ทดสอบ", "test");
+      mk("แก้ไข", "edit");
+      if (c.id.startsWith("p:")) mk("ลบ", "del", "danger-btn");
+      d.appendChild(btns); box.appendChild(d);
     }
   }
+  // ---------- the AI editor: name, address, token, model (saved providers; built-in ones open their settings) ----------
+  let aeId = null;
+  function openAiEditor(id) {
+    if (id && !id.startsWith("p:")) { // built-in: local / Claude / GitHub MD are set up in the main AI settings
+      N.openSection("settings", "ai");
+      const prov = id === "githubmd" ? "githubmd" : id === "openai" ? "openai" : id;
+      if ($("sProvider") && [...$("sProvider").options].some(o => o.value === prov)) { $("sProvider").value = prov; N.showProviderBox(); }
+      return;
+    }
+    const p = id ? N.profiles().find(x => "p:" + x.id === id) : null;
+    aeId = p ? p.id : null;
+    const pre = $("aePreset");
+    if (pre && !pre.options.length) [...$("sOtherPreset").options].forEach(o => pre.append(new Option(o.textContent, o.value)));
+    $("aeTitle").textContent = p ? `แก้ไข AI: ${p.name}` : "เพิ่ม AI";
+    $("aeName").value = p ? p.name : ""; $("aeUrl").value = p ? p.url : ""; $("aeKey").value = p ? p.key || "" : ""; $("aeModel").value = p ? p.model || "" : "";
+    if (pre) pre.value = p && [...pre.options].some(o => o.value === p.url) ? p.url : "";
+    $("aeKey").type = "password"; $("aeShowKey").textContent = "แสดง";
+    $("aeMain").checked = p ? N.currentChoice() === "p:" + p.id : false;
+    $("aeDel").hidden = !p;
+    $("aeStatus").textContent = "";
+    $("aiEditCard").hidden = false;
+    N.openSection("settings", "ailist");
+    setTimeout(() => { $("aiEditCard").scrollIntoView({ block: "start" }); $("aeName").focus(); }, 50);
+  }
+  function closeAiEditor() { $("aiEditCard").hidden = true; aeId = null; }
+  on("aiAdd", "click", () => openAiEditor(null));
+  on("aePreset", "change", () => { const v = $("aePreset").value; if (v) { $("aeUrl").value = v; if (!$("aeName").value) $("aeName").value = $("aePreset").selectedOptions[0].textContent.replace(/\s*\(.*$/, ""); } });
+  on("aeShowKey", "click", () => { const show = $("aeKey").type === "password"; $("aeKey").type = show ? "text" : "password"; $("aeShowKey").textContent = show ? "ซ่อน" : "แสดง"; });
+  on("aeCancel", "click", closeAiEditor);
+  on("aeSave", "click", () => {
+    const url = $("aeUrl").value.trim().replace(/\/+$/, ""), key = $("aeKey").value.trim(), model = $("aeModel").value.trim();
+    if (!/^https:\/\//.test(url)) { $("aeStatus").textContent = "ใส่ที่อยู่ API ที่ขึ้นต้นด้วย https:// (หรือเลือกจากรายการผู้ให้บริการ)"; return; }
+    if (!model) { $("aeStatus").textContent = "ใส่ชื่อโมเดลด้วย เช่น gpt-4o-mini"; return; }
+    let name = $("aeName").value.trim();
+    if (!name) { try { name = new URL(url).host; } catch { name = "ผู้ให้บริการ"; } }
+    const list = N.profiles(), item = { id: aeId || uid(), name, url, key, model };
+    N.saveProfiles(aeId && list.some(p => p.id === aeId) ? list.map(p => p.id === aeId ? item : p) : [...list, item]);
+    if ($("aeMain").checked) N.useChoice("p:" + item.id); else N.hydrate();
+    closeAiEditor(); renderAiList(); renderTaskAi();
+    $("sStatus").textContent = `บันทึก AI "${name}" แล้ว` + ($("aeMain").checked ? " และใช้เป็น AI หลัก" : "");
+  });
+  function deleteAi(id) {
+    const p = N.profiles().find(x => "p:" + x.id === id); if (!p) return;
+    if (!confirm(`ลบ AI "${p.name} · ${p.model}" ออกจากรายชื่อ?` + (N.currentChoice() === id ? "\nตัวนี้เป็น AI หลักอยู่ หลังลบแล้วให้เลือก AI หลักตัวใหม่" : ""))) return;
+    N.saveProfiles(N.profiles().filter(x => x.id !== p.id));
+    if (aeId === p.id) closeAiEditor();
+    N.hydrate(); renderAiList(); renderTaskAi();
+    $("sStatus").textContent = `ลบ ${p.name} แล้ว`;
+  }
+  on("aeDel", "click", () => { if (aeId) deleteAi("p:" + aeId); });
   const modelTests = lsGet("nassistant.modelTests", {});
   const testStarted = {};
   on("aiList", "click", e => {
+    const ed = e.target.closest("button[data-edit]"); if (ed) { openAiEditor(ed.dataset.edit); return; }
+    const dl = e.target.closest("button[data-del]"); if (dl) { deleteAi(dl.dataset.del); return; }
     const id = e.target.dataset.test; if (!id) return;
     let job;
     try { job = N.buildJob("test", "t:" + id, "ตอบสั้นๆ ภาษาไทยหนึ่งประโยคว่า สวัสดีครับ ผมพร้อมช่วยแล้ว", { effort: "low", choice: id }); }
@@ -300,8 +357,9 @@ ${jLines || "(ไม่มี)"}
   });
   async function semanticSearch(q, k = 3) {
     const idx = loadVec(); if (!idx || !idx.items || !idx.items.length) return [];
+    const live = new Set(N.kbAll().map(c => c.text)); // an entry edited or deleted since the index was built is left out
     const [qv] = await embed([q]);
-    return idx.items.map(it => ({ chunk: { title: it.title, text: it.text }, cover: cos(qv, fromB64(it.v)) }))
+    return idx.items.filter(it => live.has(it.text)).map(it => ({ chunk: { title: it.title, text: it.text }, cover: cos(qv, fromB64(it.v)) }))
       .sort((a, b) => b.cover - a.cover).slice(0, k);
   }
   const semCache = new Map();
@@ -387,28 +445,40 @@ ${jLines || "(ไม่มี)"}
   // =====================================================================================
   // Morning summary: weather, calendar, reminders, to-dos and the plan, read aloud
   // =====================================================================================
+  /** Place name -> coordinates (Open-Meteo geocoding), remembered per place. Thai names are tried as given,
+   *  then without "จังหวัด/อำเภอ" and with "จังหวัด" in front. */
   async function geo(place) {
-    const cache = lsGet("nassistant.geo", {});
-    if (cache.place === place && cache.lat != null) return cache;
-    const r = await fetch(`https://geocoding-api.open-meteo.com/v1/search?count=1&language=th&name=${encodeURIComponent(place)}`);
-    const j = await r.json();
-    const g = j.results && j.results[0];
-    if (!g) throw new Error("ไม่พบสถานที่ " + place);
+    let cache = lsGet("nassistant.geo2", {});
+    if (cache[place] && cache[place].lat != null) return cache[place];
+    const tries = [place, place.replace(/^(?:จังหวัด|อำเภอ|เมือง)/, ""), "จังหวัด" + place].filter((x, i, a) => x && a.indexOf(x) === i);
+    let g = null;
+    for (const name of tries) {
+      const r = await fetch(`https://geocoding-api.open-meteo.com/v1/search?count=1&language=th&name=${encodeURIComponent(name)}`);
+      const j = await r.json();
+      g = j.results && j.results[0];
+      if (g) break;
+    }
+    if (!g) throw new Error("ไม่พบสถานที่ชื่อ " + place);
     const out = { place, lat: g.latitude, lon: g.longitude, name: g.name };
-    lsSet("nassistant.geo", out);
+    cache = lsGet("nassistant.geo2", {}); cache[place] = out;
+    const keys = Object.keys(cache); if (keys.length > 40) delete cache[keys[0]];
+    lsSet("nassistant.geo2", cache);
     return out;
   }
-  async function weatherText() {
-    const place = String(S().weatherPlace || "").trim();
+  /** Weather for a place, today (day 0) up to 6 days ahead, in a sentence to read out. */
+  async function weatherText(place = String(S().weatherPlace || "").trim(), day = 0) {
     if (!place || S().offline) return "";
+    day = Math.max(0, Math.min(6, +day || 0));
     try {
       const g = await geo(place);
-      const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${g.lat}&longitude=${g.lon}&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=1`);
+      const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${g.lat}&longitude=${g.lon}&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=7`);
       const j = await r.json();
       const d = j.daily || {}, cur = j.current || {};
-      const words = C.weatherWords(d.weather_code ? d.weather_code[0] : cur.weather_code);
-      const rain = d.precipitation_probability_max ? d.precipitation_probability_max[0] : null;
-      return `อากาศที่${g.name}วันนี้${words} ตอนนี้ ${Math.round(cur.temperature_2m)} องศา ต่ำสุด ${Math.round(d.temperature_2m_min[0])} สูงสุด ${Math.round(d.temperature_2m_max[0])} องศา` + (rain != null ? ` โอกาสฝน ${rain} เปอร์เซ็นต์` : "");
+      if (!d.weather_code || d.weather_code[day] == null) throw new Error("ไม่มีข้อมูลวันนั้น");
+      const words = C.weatherWords(d.weather_code[day]);
+      const rain = d.precipitation_probability_max ? d.precipitation_probability_max[day] : null;
+      const now = day === 0 && cur.temperature_2m != null ? ` ตอนนี้ ${Math.round(cur.temperature_2m)} องศา` : "";
+      return `อากาศที่${g.name}${C.dayLabel(day)}${words}${now} ต่ำสุด ${Math.round(d.temperature_2m_min[day])} สูงสุด ${Math.round(d.temperature_2m_max[day])} องศา` + (rain != null ? ` โอกาสฝน ${rain} เปอร์เซ็นต์` : "");
     } catch (e) { return "ดูสภาพอากาศไม่สำเร็จ " + e.message; }
   }
   function calendarText() {
@@ -453,6 +523,7 @@ ${jLines || "(ไม่มี)"}
     if (enable) {
       N.showTab("live");
       N.setLiveMode("ai");
+      if (N.repliesMuted()) N.setRepliesMuted(false); // no screen while driving: answers must be spoken
       if (!N.liveOn()) $("liveSwitch").click();
     }
     lsSet("nassistant.drive", enable);
@@ -492,6 +563,7 @@ ${jLines || "(ไม่มี)"}
     if (A.liveSetSilence) A.liveSetSilence(+s.quietMs || 2000, +s.marginDb || 4);
     if (A.liveSetOffline) A.liveSetOffline(!!s.offline || !!s.offlineSpeech);
     if (A.liveSetVoice) A.liveSetVoice(s.voiceName || "");
+    if (btConnected && s.btAuto) useBtMic("ตั้งไว้ล่วงหน้า");
   }
   hooks.sayStyle = kind => {
     const s = S(), base = +localStorage.getItem("nassistant.liveRate") || 1;
@@ -523,7 +595,30 @@ ${jLines || "(ไม่มี)"}
     $("btMicBtn").textContent = `ไมค์หูฟัง Bluetooth: ${want && okNow ? "เปิด" : "ปิด"}`;
     $("btStatus").textContent = r === "on" ? "ใช้ไมค์และลำโพงของหูฟังแล้ว" : r === "off" ? "กลับมาใช้ไมค์ของเครื่อง" : r === "no_headset" ? "ไม่พบหูฟัง Bluetooth ที่ต่ออยู่" : "เปลี่ยนไม่สำเร็จ: " + r;
   });
-  handlers.headset = () => { N.showTab("live"); $("liveSwitch").click(); };
+  // The headset button does what Settings says, chosen in advance: Live on/off, mute on/off, or nothing.
+  handlers.headset = () => {
+    const act = S().headsetBtn || "live";
+    if (act === "none") return;
+    if (act === "mute") { N.setRepliesMuted(!N.repliesMuted()); return; }
+    N.showTab("live"); $("liveSwitch").click();
+  };
+  // A headset connected or disconnected: apply the settings chosen in advance.
+  let btConnected = false;
+  function useBtMic(reason) {
+    if (!A || !A.setBluetoothMic) return;
+    const r = A.setBluetoothMic(true);
+    $("btStatus").textContent = r === "on" ? `ใช้ไมค์และลำโพงของหูฟัง Bluetooth แล้ว (${reason})` : r === "no_headset" ? "ต่อหูฟังแล้ว แต่ยังใช้ไมค์ของหูฟังไม่ได้ ลองกดปุ่มด้านบน" : "เปลี่ยนเป็นไมค์หูฟังไม่สำเร็จ: " + r;
+    $("btMicBtn").setAttribute("aria-pressed", String(r === "on"));
+    $("btMicBtn").textContent = `ไมค์หูฟัง Bluetooth: ${r === "on" ? "เปิด" : "ปิด"}`;
+  }
+  handlers.audioDevice = d => {
+    if (!d) return;
+    const s = S();
+    if (d.bt) btConnected = !!d.added;
+    $("headsetNow").textContent = d.added ? `ต่อ${d.bt ? "หูฟัง Bluetooth" : "หูฟังแบบสาย"}อยู่` : "ไม่ได้ต่อหูฟัง";
+    if (d.added && d.bt && s.btAuto) setTimeout(() => useBtMic("ตั้งไว้ล่วงหน้า"), 1500); // the call profile comes up a moment later
+    if (d.added && s.headsetLive && !N.liveOn()) { N.showTab("live"); N.setLiveMode("ai"); $("liveSwitch").click(); }
+  };
   handlers.widgetLive = () => { N.showTab("live"); N.setLiveMode("ai"); if (!N.liveOn()) $("liveSwitch").click(); };
 
   // =====================================================================================
@@ -565,7 +660,7 @@ ${jLines || "(ไม่มี)"}
   on("obGo", "click", () => {
     const s = STEPS[onboardIdx];
     if (s.perm && A) { onboardWaiting = s.perm; if (s.perm === "mic") A.askMic(); else A.askNotifications(); return; }
-    if (s.go) { endOnboard(); N.showTab(s.go); setTimeout(() => $("sProvider").scrollIntoView({ block: "center" }), 100); return; }
+    if (s.go) { endOnboard(); N.openSection("settings", "ai"); setTimeout(() => $("sProvider").scrollIntoView({ block: "center" }), 100); return; }
     onboardStep(onboardIdx + 1);
   });
   on("obSkip", "click", () => { onboardWaiting = null; onboardStep(onboardIdx + 1); });
@@ -653,6 +748,7 @@ ${jLines || "(ไม่มี)"}
       weatherPlace: (val("sWeatherPlace") || "").trim(), morningRead: chk("sMorningRead"),
       quietMs: +val("sQuiet") || 2000, marginDb: +val("sMargin") || 4,
       botRate: +val("sBotRate") || 0, botPitch: +val("sBotPitch") || 1, aiRate: +val("sAiRate") || 0, aiPitch: +val("sAiPitch") || 1,
+      btAuto: chk("sBtAuto"), headsetBtn: val("sHeadsetBtn") || "live", headsetLive: chk("sHeadsetLive"),
       voiceName: val("sVoice") || "", embedModel: (val("sEmbedModel") || "").trim(), sttProfile: val("sSttProfile") || "", sttModel: (val("sSttModel") || "whisper-1").trim(),
     };
   });
@@ -664,6 +760,7 @@ ${jLines || "(ไม่มี)"}
     setV("sWeatherPlace", s.weatherPlace || ""); setC("sMorningRead", s.morningRead);
     setV("sQuiet", String(s.quietMs || 2000)); setV("sMargin", String(s.marginDb || 4));
     setV("sBotRate", String(s.botRate || 0)); setV("sBotPitch", String(s.botPitch || 1)); setV("sAiRate", String(s.aiRate || 0)); setV("sAiPitch", String(s.aiPitch || 1));
+    setC("sBtAuto", s.btAuto); setV("sHeadsetBtn", s.headsetBtn || "live"); setC("sHeadsetLive", s.headsetLive);
     setV("sVoice", s.voiceName || ""); setV("sEmbedModel", s.embedModel || ""); setV("sSttModel", s.sttModel || "whisper-1");
     const lc = s.liveCards || {}; for (const k of Object.keys(CARDS)) setC("lc_" + k, lc[k] !== false);
     document.body.classList.toggle("offline", !!s.offline);
@@ -694,7 +791,282 @@ ${jLines || "(ไม่มี)"}
     }, 1500);
   }
 
+  // =====================================================================================
+  // Translation mode (Live): listens in one language, shows (and says) it in another, using the chosen AI.
+  // With replies muted the microphone never closes, so a speaker can go on without pauses.
+  // =====================================================================================
+  const LANGS = [["en-US", "อังกฤษ", "English"], ["th-TH", "ไทย", "Thai"], ["zh-CN", "จีน", "Chinese (Simplified)"], ["ja-JP", "ญี่ปุ่น", "Japanese"],
+    ["ko-KR", "เกาหลี", "Korean"], ["vi-VN", "เวียดนาม", "Vietnamese"], ["lo-LA", "ลาว", "Lao"], ["my-MM", "พม่า", "Burmese"], ["km-KH", "เขมร", "Khmer"],
+    ["ms-MY", "มาเลย์", "Malay"], ["id-ID", "อินโดนีเซีย", "Indonesian"], ["fr-FR", "ฝรั่งเศส", "French"], ["de-DE", "เยอรมัน", "German"],
+    ["es-ES", "สเปน", "Spanish"], ["ru-RU", "รัสเซีย", "Russian"], ["hi-IN", "ฮินดี", "Hindi"]];
+  const lang = code => LANGS.find(l => l[0] === code) || LANGS[0];
+  const trPrefs = () => ({ from: "en-US", to: "th-TH", ...lsGet("nassistant.tr", {}) });
+  function fillLangs() {
+    const p = trPrefs();
+    for (const [id, v] of [["trFrom", p.from], ["trTo", p.to]]) {
+      const sel = $(id); if (!sel) continue;
+      if (!sel.options.length) LANGS.forEach(l => sel.append(new Option(l[1], l[0])));
+      sel.value = v;
+    }
+  }
+  function applyLangs() {
+    if (!A || !A.liveSetLanguages) return;
+    const p = trPrefs();
+    if (N.liveMode() === "translate") A.liveSetLanguages(p.from, p.to.startsWith("th") ? "" : p.to);
+    else A.liveSetLanguages("th-TH", "");
+  }
+  hooks.liveMode = m => {
+    if ($("trBar")) $("trBar").hidden = m !== "translate";
+    fillLangs(); applyLangs();
+  };
+  const saveTr = () => { lsSet("nassistant.tr", { from: $("trFrom").value, to: $("trTo").value }); applyLangs(); };
+  on("trFrom", "change", saveTr);
+  on("trTo", "change", saveTr);
+  on("trSwap", "click", () => { const f = $("trFrom").value; $("trFrom").value = $("trTo").value; $("trTo").value = f; saveTr(); });
+  const trJobs = {}; // job id -> { from, to }
+  hooks.translate = text => {
+    const p = trPrefs(), from = lang(p.from), to = lang(p.to);
+    const prompt = `Translate the following ${from[2]} speech into ${to[2]}. It comes from speech recognition, so fix obvious recognition mistakes. ` +
+      `Reply with the ${to[2]} translation only: no explanation, no notes, no quotes.\n\n${text}`;
+    let job;
+    try { job = N.buildJob("translate", "tr:" + uid(), prompt, { effort: "low", userText: text }); }
+    catch (e) { N.liveReply("แปลไม่ได้: " + e.message, "note"); return; }
+    trJobs[job.id] = { from: from[1], to: to[1], at: Date.now() };
+    if (A && A.liveSay) A.liveSay(""); // listen to the next sentence while this one is translated
+    N.startJob(job);
+  };
+  hooks.result.translate = res => {
+    const j = trJobs[res.id]; delete trJobs[res.id];
+    if (!res.ok) { N.liveReply("แปลไม่สำเร็จ: " + (res.error || ""), "note"); return; }
+    const out = N.cleanText(res.text).replace(/^["“]|["”]$/g, "");
+    N.liveReply(out || "(ไม่มีคำแปล)", "app", { src: j ? `แปล ${j.from} → ${j.to}` : "แปล", ...(res.sec != null ? { sec: res.sec, ai: res.ai } : {}) });
+  };
+
+  // =====================================================================================
+  // Pictures: describe a photo or read the text in it, with an AI that can see images
+  // (Claude, OpenAI-style providers, or an Ollama vision model such as qwen2.5vl / gemma3 / llava)
+  // =====================================================================================
+  let imgData = null; // { b64, w, h }
+  /** A photo made small enough to send (long side up to 1600 px, JPEG), as base64 without the data: prefix. */
+  function shrinkImage(file) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file), im = new Image();
+      im.onload = () => {
+        const k = Math.min(1, 1600 / Math.max(im.naturalWidth, im.naturalHeight));
+        const c = document.createElement("canvas"); c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
+        c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        resolve({ b64: c.toDataURL("image/jpeg", 0.85).split(",")[1], w: c.width, h: c.height });
+      };
+      im.onerror = () => { URL.revokeObjectURL(url); reject(new Error("เปิดรูปนี้ไม่ได้")); };
+      im.src = url;
+    });
+  }
+  const IMG_TASKS = {
+    describe: "อธิบายภาพนี้เป็นภาษาไทยอย่างกระชับ: มีอะไรในภาพ อยู่ที่ไหน กำลังเกิดอะไรขึ้น ถ้ามีข้อความสำคัญในภาพให้บอกด้วย",
+    ocr: "อ่านข้อความทั้งหมดในภาพนี้ แล้วพิมพ์ออกมาตามต้นฉบับทุกตัวอักษร เรียงตามลำดับที่อ่าน รักษาการขึ้นบรรทัดใหม่ ไม่ต้องแปล ไม่ต้องอธิบาย ถ้าไม่มีข้อความให้ตอบว่า ไม่พบข้อความในภาพ",
+  };
+  const imgJobs = {}; // job id -> { live }
+  function askImage(question, live) {
+    if (!imgData) throw new Error("ยังไม่มีรูป ถ่ายหรือเลือกรูปก่อน");
+    const choice = ($("imgAi") && $("imgAi").value) || "";
+    const job = N.buildJob("image", "img:" + uid(), question, { effort: "low", choice });
+    const m = job.body && job.body.messages && job.body.messages[0];
+    if (job.format === "claude") m.content = [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: imgData.b64 } }, { type: "text", text: m.content }];
+    else if (job.format === "openai") m.content = [{ type: "text", text: m.content }, { type: "image_url", image_url: { url: "data:image/jpeg;base64," + imgData.b64 } }];
+    else if (job.format === "ollama") m.images = [imgData.b64];
+    else throw new Error("AI ช่องทางไฟล์ MD บน GitHub ส่งรูปไม่ได้ เลือก AI ตัวอื่น");
+    imgJobs[job.id] = { live: !!live, q: question };
+    N.startJob(job);
+    return job;
+  }
+  hooks.result.image = res => {
+    const j = imgJobs[res.id] || {}; delete imgJobs[res.id];
+    const text = res.ok ? N.cleanText(res.text) : "";
+    const err = res.ok ? "" : (res.error || "วิเคราะห์ไม่สำเร็จ") + " (ต้องใช้ AI ที่อ่านภาพได้ เช่น Claude, GPT-4o หรือ Ollama รุ่น qwen2.5vl / gemma3 / llava)";
+    lsSet("nassistant.imgLast", { text, err, at: Date.now(), sec: res.sec, ai: res.ai });
+    showImgResult();
+    if (j.live) N.liveReply(text || err, res.ok ? "app" : "note", res.ok ? { src: "จากภาพ", ...(res.sec != null ? { sec: res.sec, ai: res.ai } : {}) } : undefined);
+  };
+  function showImgResult() {
+    const r = lsGet("nassistant.imgLast", null); if (!r || !$("imgOut")) return;
+    $("imgBtn").disabled = false;
+    $("imgStatus").textContent = r.err ? r.err : `เสร็จแล้ว${r.sec != null ? ` ใช้ ${r.sec} วินาที` : ""}${r.ai ? ` (${r.ai})` : ""}`;
+    $("imgOut").hidden = !r.text; $("imgOut").value = r.text || "";
+    $("imgActions").hidden = !r.text;
+  }
+  function renderImgAi() {
+    const sel = $("imgAi"); if (!sel) return;
+    const keep = sel.value; sel.innerHTML = "";
+    sel.append(new Option("ใช้ AI หลัก", ""));
+    N.aiChoices().filter(c => c.id !== "githubmd").forEach(c => sel.append(new Option(c.label, c.id)));
+    sel.value = [...sel.options].some(o => o.value === keep) ? keep : "";
+  }
+  async function takeImage(file) {
+    if (!file) return;
+    $("imgStatus").textContent = "กำลังเตรียมรูป…";
+    try {
+      imgData = await shrinkImage(file);
+      $("imgPreview").src = "data:image/jpeg;base64," + imgData.b64; $("imgPreview").hidden = false;
+      $("imgStatus").textContent = `ได้รูปแล้ว (${imgData.w}×${imgData.h}) เลือกสิ่งที่ต้องการแล้วกด "วิเคราะห์ภาพ"`;
+    } catch (e) { $("imgStatus").textContent = e.message; }
+  }
+  on("imgCam", "change", e => { takeImage(e.target.files[0]); e.target.value = ""; });
+  on("imgPick", "change", e => { takeImage(e.target.files[0]); e.target.value = ""; });
+  on("imgTask", "change", () => { $("imgQField").hidden = $("imgTask").value !== "ask"; });
+  on("imgBtn", "click", () => {
+    const task = $("imgTask").value;
+    const q = task === "ask" ? $("imgQ").value.trim() : IMG_TASKS[task];
+    if (!q) { $("imgStatus").textContent = "พิมพ์คำถามเกี่ยวกับภาพก่อน"; return; }
+    try { askImage(q, false); $("imgBtn").disabled = true; $("imgStatus").textContent = "ส่งรูปให้ AI แล้ว กำลังรอคำตอบ…"; $("imgOut").hidden = true; $("imgActions").hidden = true; }
+    catch (e) { $("imgStatus").textContent = e.message; }
+  });
+  on("imgToKb", "click", () => {
+    const t = $("imgOut").value.trim(); if (!t) return;
+    const f = N.addKbFile("จากภาพ " + new Date().toLocaleString("th-TH", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }), t, "typed");
+    $("imgStatus").textContent = f ? `เก็บลงคลังความรู้แล้ว (${f.title})` : "เก็บไม่สำเร็จ";
+  });
+  on("imgCopy", "click", async () => { try { await navigator.clipboard.writeText($("imgOut").value); $("imgStatus").textContent = "คัดลอกแล้ว"; } catch { $("imgOut").select(); document.execCommand("copy"); $("imgStatus").textContent = "คัดลอกแล้ว"; } });
+  on("imgToRead", "click", () => { $("readText").value = $("imgOut").value; N.showTab("live"); $("imgStatus").textContent = "ส่งไปกล่องอ่านในหน้า Live แล้ว"; });
+  // Live: the camera button takes a photo and the AI describes it (the next question can be about it too)
+  on("liveCam", "change", async e => {
+    const file = e.target.files[0]; e.target.value = ""; if (!file) return;
+    try {
+      imgData = await shrinkImage(file);
+      N.addConvo("me", "📷 (ส่งภาพ) " + (IMG_TASKS.describe.slice(0, 18) + "…"));
+      askImage(IMG_TASKS.describe, true);
+      N.liveReply("ได้รูปแล้ว กำลังดูภาพให้นะครับ", "bot");
+    } catch (err) { N.liveReply("ส่งภาพไม่ได้: " + err.message, "note"); }
+  });
+  hooks.hydrate.push(() => { renderImgAi(); showImgResult(); });
+
+  // =====================================================================================
+  // Long pages as a menu: only the section names are listed; a tap opens one section (Back returns to the list)
+  // =====================================================================================
+  const SECTIONS = {
+    settings: { name: "ตั้งค่า", list: [
+      { key: "alarm", icon: "⏰", title: "นาฬิกาปลุก", heads: ["นาฬิกาปลุก"] },
+      { key: "me", icon: "👤", title: "ข้อมูลส่วนตัว", heads: ["ข้อมูลส่วนตัว"] },
+      { key: "voice", icon: "🎧", title: "คำปลุก เสียงพูด และหูฟัง", heads: ["คำปลุกและเสียงพูด"] },
+      { key: "ailist", icon: "🤖", title: "รายชื่อ AI (เพิ่ม ลบ แก้ไข ทดสอบ)", heads: ["AI ทั้งหมด"], ids: ["aiEditCard"] },
+      { key: "ai", icon: "🔌", title: "AI หลักและการเชื่อมต่อ", heads: ["ผู้ช่วย AI", "ทดสอบให้ AI ตอบจริง"] },
+      { key: "aimore", icon: "🧩", title: "AI สำรอง บุคลิก และ AI แยกตามงาน", heads: ["AI สำรองและบุคลิก", "AI แยกตามงาน"] },
+      { key: "ollama", icon: "📦", title: "จัดการโมเดล Ollama", heads: ["จัดการโมเดล Ollama"] },
+      { key: "web", icon: "🌐", title: "แหล่งข้อมูลจากเว็บ", heads: ["แหล่งข้อมูลจากเว็บ"] },
+      { key: "look", icon: "🎨", title: "หน้าตาแอปและหน้าแรก", heads: ["หน้าตาแอป"] },
+      { key: "morning", icon: "☀️", title: "สรุปตอนเช้าและสภาพอากาศ", heads: ["สรุปตอนเช้า"] },
+      { key: "privacy", icon: "🔒", title: "ความเป็นส่วนตัวและข้อมูล", heads: ["ความเป็นส่วนตัวและข้อมูล"] },
+      { key: "version", icon: "⬆️", title: "เวอร์ชันและอัปเดต", heads: ["เวอร์ชันแอป", "ย้อนกลับไปเวอร์ชันเก่า"] },
+    ] },
+    kb: { name: "คลังความรู้", list: [
+      { key: "add", icon: "➕", title: "เพิ่มความรู้ (นำเข้าไฟล์ / พิมพ์เอง)", heads: ["คลังความรู้"] },
+      { key: "manage", icon: "🗂️", title: "จัดการความรู้ (ดู แก้ไข ลบ)", heads: ["เรื่องในคลัง"] },
+      { key: "search", icon: "🔎", title: "ค้นในคลัง", ids: ["kbQuery"], heads: ["ค้นหาตามความหมาย"] },
+      { key: "image", icon: "🖼️", title: "วิเคราะห์ภาพ / อ่านข้อความจากภาพ", ids: ["imgCard"] },
+      { key: "stt", icon: "🎙️", title: "ถอดเสียงจากไฟล์", heads: ["ถอดเสียงจากไฟล์"] },
+      { key: "memory", icon: "🧠", title: "คำตอบที่จำไว้", heads: ["คำตอบที่จำไว้"] },
+      { key: "faq", icon: "📘", title: "ความรู้พื้นฐานในแอป", heads: ["ความรู้พื้นฐานในแอป"] },
+    ] },
+  };
+  const secState = {}; // panel -> open key or null
+  const headOf = card => { const h = card.querySelector("h2,h3"); return h ? h.textContent.trim() : ""; };
+  function buildSections(panel) {
+    const cfg = SECTIONS[panel], el = $("p-" + panel); if (!cfg || !el) return;
+    const cards = [...el.children].filter(c => c.classList.contains("card"));
+    const other = { key: "other", icon: "•", title: "อื่นๆ", heads: [] };
+    for (const c of cards) {
+      const h = headOf(c);
+      const sec = cfg.list.find(s => (s.ids || []).some(id => c.id === id || c.querySelector("#" + id)) || (s.heads || []).some(x => h.startsWith(x))) || other;
+      c.dataset.sec = sec.key;
+      if (sec === other && !cfg.list.includes(other)) cfg.list.push(other);
+    }
+    const menu = document.createElement("div"); menu.className = "card sec-menu"; menu.id = panel + "Menu";
+    menu.innerHTML = `<h2>${esc(cfg.name)}</h2>` + cfg.list.map(s => `<button type="button" class="sec-item" data-sec-open="${s.key}"><span class="sec-ic" aria-hidden="true">${s.icon}</span><span class="sec-t">${esc(s.title)}</span><span class="sec-go" aria-hidden="true">›</span></button>`).join("");
+    const back = document.createElement("div"); back.className = "sec-head"; back.id = panel + "SecHead";
+    back.innerHTML = `<button type="button" class="btn sec-back">‹ ${esc(cfg.name)}</button><b class="sec-title"></b>`;
+    el.prepend(back); el.prepend(menu);
+    menu.addEventListener("click", e => { const b = e.target.closest("[data-sec-open]"); if (b) openSection(panel, b.dataset.secOpen); });
+    back.querySelector(".sec-back").addEventListener("click", () => openSection(panel, null));
+    if (panel === "settings") { // the save button and its status stay at the bottom of every section
+      const bar = $("sSaveBtn").parentElement; bar.classList.add("save-bar"); bar.appendChild($("sStatus"));
+      el.appendChild(bar);
+    }
+    // Coming back to the page (menu, gear button, voice command) starts at the list again.
+    new MutationObserver(() => { if (!el.hidden && !secKeep) openSection(panel, null, true); secKeep = false; }).observe(el, { attributes: true, attributeFilter: ["hidden"] });
+    openSection(panel, null, true);
+  }
+  let secKeep = false;
+  function openSection(panel, key, quiet) {
+    const cfg = SECTIONS[panel], el = $("p-" + panel); if (!cfg || !el) return;
+    if (el.hidden) { secKeep = true; N.showTab(panel); }
+    secState[panel] = key || null;
+    el.classList.toggle("sec-open", !!key);
+    const s = cfg.list.find(x => x.key === key);
+    $(panel + "SecHead").querySelector(".sec-title").textContent = s ? s.title : "";
+    for (const c of el.querySelectorAll(":scope > .card[data-sec]")) c.classList.toggle("sec-off", c.dataset.sec !== key);
+    if (!quiet) window.scrollTo(0, 0);
+  }
+  N.openSection = openSection;
+  hooks.kbOpen = () => { if (secState.kb !== "add") openSection("kb", "add"); };
+  const prevBack = window.__back;
+  window.__back = () => { // Android Back: close the open section first
+    for (const p of Object.keys(SECTIONS)) if (secState[p] && !$("p-" + p).hidden) { openSection(p, null); return true; }
+    return prevBack ? prevBack() : false;
+  };
+  buildSections("settings"); buildSections("kb");
+
+  // ---------- home page: scrolling stops on whole screens (Live, reading, conversation), never half-way ----------
+  // Done here rather than with CSS scroll-snap: that gets stuck when the first screen is taller than the display
+  // (small phones, the translation bar). After a swipe ends, the page settles on the next screen in the swipe's
+  // direction; inside a screen taller than the display it scrolls freely.
+  let snapTimer = null, touching = false, settling = false, lastStop = 0;
+  function snapStops() {
+    const y = window.scrollY, vh = window.innerHeight, stops = [0];
+    const hero = document.querySelector("#p-live .live-hero");
+    const heroEnd = hero.getBoundingClientRect().bottom + y + 8;
+    const tall = heroEnd > vh ? [0, heroEnd - vh] : null; // the Live screen is taller than the display
+    if (tall) stops.push(tall[1]);
+    for (const c of document.querySelectorAll("#p-live > .card")) if (c.offsetParent !== null) stops.push(c.getBoundingClientRect().top + y - 4);
+    const max = document.documentElement.scrollHeight - vh;
+    return { stops: [...new Set(stops.map(s => Math.max(0, Math.min(max, Math.round(s)))))].sort((a, b) => a - b), tall };
+  }
+  function settle() {
+    if (touching || !document.documentElement.classList.contains("snap-live")) return;
+    const y = window.scrollY, { stops, tall } = snapStops();
+    if (tall && y > tall[0] && y < tall[1]) { lastStop = y; return; } // free scrolling inside the tall Live screen
+    const vh = window.innerHeight, moved = y - lastStop;
+    let target;
+    if (Math.abs(moved) > vh * 0.12) target = moved > 0 ? stops.find(s => s > lastStop + 2) : [...stops].reverse().find(s => s < lastStop - 2); // the next screen that way
+    if (target == null) target = stops.reduce((a, b) => Math.abs(b - y) < Math.abs(a - y) ? b : a, stops[0]);
+    lastStop = target;
+    if (Math.abs(target - y) < 2) return;
+    settling = true;
+    window.scrollTo({ top: target, behavior: "smooth" });
+    setTimeout(() => { settling = false; }, 600);
+  }
+  window.addEventListener("touchstart", () => { touching = true; clearTimeout(snapTimer); }, { passive: true });
+  window.addEventListener("touchend", () => { touching = false; clearTimeout(snapTimer); snapTimer = setTimeout(settle, 180); }, { passive: true });
+  window.addEventListener("scroll", () => {
+    if (settling || touching) return;
+    clearTimeout(snapTimer); snapTimer = setTimeout(settle, 140); // after the fling has slowed to a stop
+  }, { passive: true });
+  function fitHome() {
+    const hero = document.querySelector("#p-live .live-hero"); if (!hero || $("p-live").hidden) return;
+    document.documentElement.style.setProperty("--hero-top", Math.max(0, hero.getBoundingClientRect().top + window.scrollY) + "px");
+  }
+  function homeSnap() {
+    const onHome = !$("p-live").hidden && !document.body.classList.contains("drive") && window.innerWidth < 900;
+    document.documentElement.classList.toggle("snap-live", onHome);
+    if (onHome) { fitHome(); lastStop = window.scrollY; }
+  }
+  new MutationObserver(homeSnap).observe($("p-live"), { attributes: true, attributeFilter: ["hidden"] });
+  new MutationObserver(homeSnap).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+  window.addEventListener("resize", homeSnap);
+  for (const id of ["updBanner", "permWarn"]) if ($(id)) new MutationObserver(fitHome).observe($(id), { attributes: true, childList: true });
+  homeSnap();
+
   // ---------- start ----------
+  hooks.liveMode(N.liveMode());
   N.hydrate();
   if (A && !N.docs().settings && !localStorage.getItem("nassistant.onboarded")) { $("onboard").hidden = false; onboardStep(0); }
   if (lsGet("nassistant.drive", false)) setDrive(true);

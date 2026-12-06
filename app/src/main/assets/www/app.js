@@ -295,6 +295,7 @@
     $("livePartial").textContent = "";
     addConvo("me", t);
     if (liveMode === "ai") handleHeard(t);
+    else if (liveMode === "translate" && hooks.translate) hooks.translate(t);
   };
 
   // ---------- what Live writes down goes into the day's existing fields (no separate notes store) ----------
@@ -603,11 +604,25 @@
       const m = document.createElement("span"); m.className = "meta";
       m.textContent = `${f.source === "voice" ? "สอนด้วยเสียง" : f.source === "typed" ? "พิมพ์เอง" : "ไฟล์"} · ${f.text.length.toLocaleString("th-TH")} ตัวอักษร · ${new Date(f.at).toLocaleDateString("th-TH", { day: "numeric", month: "short" })}`;
       t.append(m, document.createTextNode(f.title));
+      const edit = document.createElement("button"); edit.type = "button"; edit.textContent = "แก้ไข"; edit.className = "kb-edit"; edit.dataset.edit = f.id; edit.setAttribute("aria-label", "เปิดดูและแก้ไขเรื่องนี้");
       const del = document.createElement("button"); del.type = "button"; del.textContent = "×"; del.dataset.id = f.id; del.setAttribute("aria-label", "ลบเรื่องนี้");
-      li.append(t, del); ol.appendChild(li);
+      t.dataset.edit = f.id; t.setAttribute("role", "button"); t.tabIndex = 0;
+      li.append(t, edit, del); ol.appendChild(li);
     }
   }
+  let kbEditId = null; // the entry open in the editor, or null for a new one
+  function kbOpenEditor(f) {
+    kbEditId = f ? f.id : null;
+    $("kbNewTitle").textContent = f ? `แก้ไขเรื่อง "${f.title}"` : "พิมพ์เรื่องใหม่";
+    $("kbTitle").value = f ? f.title : ""; $("kbText").value = f ? f.text : "";
+    $("kbSave").textContent = f ? "บันทึกการแก้ไข" : "บันทึกเรื่องนี้";
+    $("kbNew").hidden = false;
+    if (hooks.kbOpen) hooks.kbOpen();
+    setTimeout(() => { $("kbNew").scrollIntoView({ block: "start" }); $("kbTitle").focus(); }, 50);
+  }
   $("kbList").addEventListener("click", e => {
+    const ed = e.target.closest("[data-edit]");
+    if (ed) { const f = kbFiles().find(x => x.id === ed.dataset.edit); if (f) kbOpenEditor(f); return; }
     const b = e.target.closest("button[data-id]"); if (!b) return;
     const f = kbFiles().find(x => x.id === b.dataset.id);
     if (f && confirm(`ลบเรื่อง "${f.title}" ออกจากคลัง?`)) saveKb(kbFiles().filter(x => x.id !== f.id));
@@ -633,13 +648,20 @@
     $("kbStatus").textContent = `นำเข้าแล้ว ${n} ไฟล์` + (skipped ? ` (ข้าม ${skipped} ไฟล์ที่ว่าง อ่านไม่ได้ หรือใหญ่เกินไป)` : "");
     e.target.value = "";
   });
-  $("kbNewBtn").addEventListener("click", () => { $("kbNew").hidden = false; $("kbTitle").focus(); });
-  $("kbCancel").addEventListener("click", () => { $("kbNew").hidden = true; });
+  $("kbNewBtn").addEventListener("click", () => kbOpenEditor(null));
+  $("kbCancel").addEventListener("click", () => { $("kbNew").hidden = true; kbEditId = null; });
   $("kbSave").addEventListener("click", () => {
-    const f = addKbFile($("kbTitle").value, $("kbText").value, "typed");
-    if (!f) { $("kbStatus").textContent = "ใส่เนื้อหาก่อน"; return; }
+    const title = $("kbTitle").value.trim() || "ไม่มีชื่อ", text = $("kbText").value.trim();
+    if (!text) { $("kbStatus").textContent = "ใส่เนื้อหาก่อน"; return; }
+    let f;
+    if (kbEditId && kbFiles().some(x => x.id === kbEditId)) {
+      f = { ...kbFiles().find(x => x.id === kbEditId), title, text, at: Date.now() };
+      saveKb(kbFiles().map(x => x.id === kbEditId ? f : x));
+    } else f = addKbFile(title, text, "typed");
+    const edited = !!kbEditId;
+    kbEditId = null;
     $("kbTitle").value = ""; $("kbText").value = ""; $("kbNew").hidden = true;
-    $("kbStatus").textContent = `บันทึกเรื่อง "${f.title}" แล้ว`;
+    $("kbStatus").textContent = edited ? `บันทึกการแก้ไขเรื่อง "${f.title}" แล้ว` : `บันทึกเรื่อง "${f.title}" แล้ว`;
   });
   function kbSearchUi() {
     const q = $("kbQuery").value.trim(), box = $("kbResults"); box.textContent = "";
@@ -940,6 +962,12 @@
     const r = window.NBot ? NBot.parse(t, { now: new Date(), pending: botPending, aiBusy: !!liveJob }) : null;
     botPending = null;
     if (r) { applyBot(r); return; }
+    // The internet is used only when the person asks for a search ("ค้นหา", "หาข้อมูล", "search" ...).
+    const wantsWeb = !!(window.NCmds && NCmds.wantsWeb(t));
+    if (wantsWeb && !liveJob && A && A.wikiSearch) {
+      if (settings().offline) liveReply("โหมดออฟไลน์เปิดอยู่ จึงค้นในอินเทอร์เน็ตไม่ได้ จะตอบจากในเครื่องแทนครับ", "bot");
+      else { startWeb(NCmds.webQuery(t)); return; }
+    }
     const kbTop = kbFiles().length ? NKb.search(kbAll(), t, 1)[0] : null;
     const kbHits = kbFiles().length ? NKb.search(kbAll(), t, 5).filter(r => r.cover >= KB_DIRECT) : [];
     if (kbHits.length) {
@@ -959,9 +987,7 @@
     }
     const basic = faqFind(t);
     if (basic) { liveReply(basic.a, "bot", { src: "ความรู้พื้นฐาน" }); return; }
-    // Wikipedia before the AI: a found article answers now; otherwise the AI is asked.
-    // Questions about the app, the bot or the AI itself are not looked up on Wikipedia.
-    if (!liveJob && A && A.wikiSearch && !NO_WIKI.test(t) && !settings().offline) { startWeb(t); return; }
+    // Without a search word the AI answers by itself: nothing is looked up on the internet.
     if (liveJob) {
       liveQueue.push(t);
       liveReply("รับทราบครับ จะส่งให้เอไอต่อจากคำตอบแรก", "bot");
@@ -1051,14 +1077,17 @@
   let liveMode = "ai";
   try { liveMode = localStorage.getItem(LIVE_MODE_KEY) === "echo" ? "echo" : "ai"; } catch {}
   function setLiveMode(m) {
-    liveMode = m === "echo" ? "echo" : "ai";
+    liveMode = m === "echo" || m === "translate" ? m : "ai";
     try { localStorage.setItem(LIVE_MODE_KEY, liveMode); } catch {}
     $("modeAi").setAttribute("aria-pressed", String(liveMode === "ai"));
     $("modeEcho").setAttribute("aria-pressed", String(liveMode === "echo"));
+    if ($("modeTr")) $("modeTr").setAttribute("aria-pressed", String(liveMode === "translate"));
     if (A && A.liveMode) A.liveMode(liveMode);
+    if (hooks.liveMode) hooks.liveMode(liveMode); // translation mode sets the listening language
     if ($("liveSwitch").getAttribute("aria-checked") !== "true") {
       $("liveStatus").textContent = liveMode === "ai"
         ? `เปิด Live แล้วพูดภาษาไทย เรื่องง่ายๆ บอทตอบทันที เรื่องอื่นส่งให้ AI (${aiName()})`
+        : liveMode === "translate" ? `เปิด Live แล้วพูด แอปจะแปลให้ด้วย AI (${aiName()})`
         : "เปิด Live แล้วพูดภาษาไทย แอปจะพูดสิ่งที่ได้ยินกลับ (ไม่ใช้ AI)";
     }
   }
@@ -1116,6 +1145,7 @@
   });
   $("modeAi").addEventListener("click", () => setLiveMode("ai"));
   $("modeEcho").addEventListener("click", () => setLiveMode("echo"));
+  if ($("modeTr")) $("modeTr").addEventListener("click", () => setLiveMode("translate"));
 
   const LIVE_TIMEOUT_MS = 5 * 60 * 1000;
   function thinkingText() {
@@ -1145,10 +1175,20 @@
   }
   const liveOn = () => $("liveSwitch").getAttribute("aria-checked") === "true";
   /** Says something to the person and writes it in the log. Live listens again afterwards. */
+  /** Live's mute button: answers only as text (faster, and the microphone stays open). */
+  const MUTE_KEY = "nassistant.liveMuted";
+  const repliesMuted = () => localStorage.getItem(MUTE_KEY) === "1";
+  function setRepliesMuted(m) {
+    try { localStorage.setItem(MUTE_KEY, m ? "1" : "0"); } catch {}
+    const b = $("muteBtn");
+    if (b) { b.setAttribute("aria-pressed", String(!!m)); b.textContent = m ? "🔇 ตอบเป็นข้อความ" : "🔊 ตอบด้วยเสียง"; }
+    if (A && A.liveSetMuted) A.liveSetMuted(!!m);
+  }
   function liveReply(text, kind = "app", extra) {
     if (kind === "bot") setLight(liveJob ? "ai-think" : "bot-answer", liveJob ? 0 : 2500); // while the AI works, it stays "คิด"
     if (kind === "bot" && botPrefix) { text = botPrefix + text; botPrefix = ""; }
     addConvo(kind, text, extra);
+    if (repliesMuted()) { if (liveOn() && A && A.liveSay) A.liveSay(""); return; } // text only: nothing is synthesized or played
     const spoken = text.replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " "); // web addresses are not read aloud
     const style = hooks.sayStyle ? hooks.sayStyle(kind) : null; // the bot and the AI can have their own speed and pitch
     if (liveOn() && A && style && A.liveSayWith) A.liveSayWith(spoken, style.rate, style.pitch);
@@ -1389,7 +1429,7 @@ ${wikiCtx ? `ข้อมูลจากวิกิพีเดียที่�
     const job = { id: uid(), kind, date };
     jobInfo[job.id] = { kind, date, prompt, opts: { schema, effort, userText }, choice: choice || currentChoice(), at: Date.now() };
     const persona = String(s.persona || "").trim();
-    if (persona && kind !== "test") prompt = `คำแนะนำจากเจ้าของแอป (ทำตามเสมอ แต่ห้ามเปลี่ยนรูปแบบคำตอบที่ขอไว้ด้านล่าง): ${persona}\n\n${prompt}`;
+    if (persona && !["test", "translate", "image"].includes(kind)) prompt = `คำแนะนำจากเจ้าของแอป (ทำตามเสมอ แต่ห้ามเปลี่ยนรูปแบบคำตอบที่ขอไว้ด้านล่าง): ${persona}\n\n${prompt}`;
     if (s.provider === "claude") {
       const key = apiKey();
       if (!key) throw new Error("ยังไม่ได้ใส่ Claude API key ไปที่แท็บ \"ตั้งค่า\" ก่อน");
@@ -2170,7 +2210,11 @@ ${contextText(date)}
     buildJob, startJob, aiChoices, choiceLabel, currentChoice, choiceSettings, cleanText, parseJsonLoose, isPending, setPending, clearPending,
     kbFiles, kbAll, addKbFile, memList, saveMem, pruneMem, reminders, remindersOn, reminderWhen, nextAt, today, getDay, allDays, recentNotes, contextText,
     localGet, profiles, hydrate, buildExport, CHAT_SCHEMA, chatPrompt, lastAsked: () => lastAsked,
+    repliesMuted, setRepliesMuted, handleHeard, saveProfiles, renderProfiles, saveKb, renderKb, kbOpenEditor, useChoice,
+    showProviderBox, renderAiPick, liveMode: () => liveMode, aiName: () => aiName(),
   };
+  setRepliesMuted(repliesMuted());
+  if ($("muteBtn")) $("muteBtn").addEventListener("click", () => setRepliesMuted(!repliesMuted()));
   window.addEventListener("error", e => { try { if (A && A.logError) A.logError(`${e.message} @ ${(e.filename || "").split("/").pop()}:${e.lineno}`); } catch {} });
   window.addEventListener("unhandledrejection", e => { try { if (A && A.logError) A.logError("promise: " + String(e.reason && e.reason.message || e.reason)); } catch {} });
   migrateSecrets();

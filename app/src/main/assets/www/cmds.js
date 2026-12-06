@@ -29,8 +29,59 @@
     if (/^(?:ปิด|ออกจาก|เลิก)โหมดขับรถ$/.test(t)) return { type: "drive", on: false };
     if (/^(?:เปิด|เข้า|ใช้)?โหมดขับรถ$/.test(t)) return { type: "drive", on: true };
     if (/^(?:อ่าน|ขอ)?สรุป(?:ตอน)?เช้า(?:ให้ฟัง)?$/.test(t)) return { type: "morning" };
-    if (/(?:อากาศ|พยากรณ์อากาศ)(?:วันนี้|พรุ่งนี้)?\s*(?:เป็น)?(?:ยังไง|อย่างไร|ดีไหม|ร้อนไหม)|^(?:วันนี้)?ฝน(?:จะ)?ตกไหม$|^พยากรณ์อากาศ$/.test(t)) return { type: "weather" };
+    const w = weather(t);
+    if (w) return w;
     return null;
+  }
+
+  // ---------- weather: any place, today up to 6 days ahead ----------
+  const DAYS = ["อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัสบดี|พฤหัส", "ศุกร์", "เสาร์"];
+  const WEATHER_TOPIC = /อากาศ|ฝน(?:จะ)?ตก|ร้อนไหม|ร้อนมั้ย|หนาวไหม|หนาวมั้ย|อุณหภูมิ|กี่องศา|พายุ/;
+  const WEATHER_ASK = /ไหม|มั้ย|ยังไง|อย่างไร|เป็นไง|กี่องศา|บ้าง|พยากรณ์|^(?:ช่วย)?(?:ขอ|ดู|บอก|เช็ค|เช็ก)?\s*(?:สภาพ)?อากาศ/;
+  /** Days from today (0..6) named in the text, or 0. */
+  function dayOffset(t, now) {
+    if (/มะรืน/.test(t)) return 2;
+    if (/พรุ่งนี้/.test(t)) return 1;
+    const today = now.getDay();
+    for (let d = 0; d < 7; d++) if (new RegExp("(?:วัน)?(?:" + DAYS[d] + ")").test(t)) return (d - today + 7) % 7;
+    return 0;
+  }
+  /** "อากาศที่เชียงใหม่พรุ่งนี้เป็นยังไง" -> { type: "weather", place: "เชียงใหม่", day: 1 }. place is "" when none is named. */
+  function weather(t, now = new Date()) {
+    t = clean(t);
+    if (!WEATHER_TOPIC.test(t) || !WEATHER_ASK.test(t)) return null;
+    const day = dayOffset(t, now);
+    const place = t
+      .replace(/^(?:ค้นหา|ช่วย)?(?:ขอ|ดู|บอก|เช็ค|เช็ก)?(?=\s|สภาพ|อากาศ|พยากรณ์|ฝน|อุณหภูมิ)/, " ") // "ขอนแก่น" is a place
+      .replace(/ค้นหา|พยากรณ์|สภาพ|อากาศ|อุณหภูมิ|กี่องศา|องศา/g, " ")
+      .replace(/วันนี้|ตอนนี้|พรุ่งนี้|มะรืนนี้|มะรืน|สัปดาห์นี้|อาทิตย์นี้/g, " ")
+      .replace(new RegExp("(?:วัน)?(?:" + DAYS.join("|") + ")(?:นี้|หน้า)?", "g"), " ")
+      .replace(/ฝน|จะ|ตก|ร้อน|หนาว|พายุ|เป็น|ยังไง|อย่างไร|ไง|ดีไหม|ไหม|มั้ย|บ้าง|มี|แถว|ที่|ของ|จังหวัด|ครับ|ค่ะ|คะ|นะ|หน่อย|ให้|ฟัง|แล้ว/g, " ")
+      .replace(/[?？!.,]/g, " ").replace(/\s+/g, " ").trim();
+    return { type: "weather", place: place.length >= 2 ? place : "", day };
+  }
+  /** "พรุ่งนี้", "วันเสาร์" ... for an answer. */
+  function dayLabel(day, now = new Date()) {
+    if (day === 0) return "วันนี้";
+    if (day === 1) return "พรุ่งนี้";
+    if (day === 2) return "มะรืนนี้";
+    return "วัน" + DAYS[(now.getDay() + day) % 7].split("|")[0];
+  }
+
+  // ---------- the internet is used only when the person asks for a search ----------
+  const WEB_WORDS = /ค้นหา|ค้นเน็ต|ค้นเว็บ|ค้นใน(?:เน็ต|เว็บ|กูเกิล|google)|ค้นข้อมูล|ค้นดู|ค้นให้|หาข้อมูล|หาในเน็ต|หาในเว็บ|ช่วยหา|ลองหา|หาให้|เสิร์ช|เสิช|เซิร์ช|search|กูเกิล|google|ในอินเทอร์เน็ต|ในอินเตอร์เน็ต|ในเน็ต|ในเว็บ|^ค้น/i;
+  /** True when the text asks to look something up on the internet (not in the app's own knowledge base or memory). */
+  function wantsWeb(raw) {
+    const t = clean(raw);
+    if (!WEB_WORDS.test(t)) return false;
+    return !/คลังความรู้|ในคลัง|ความจำ|บทสนทนา|ในแอป/.test(t);
+  }
+  /** The search words without the "please search" part. */
+  function webQuery(raw) {
+    const q = clean(raw).replace(/(?:ช่วย|ลอง)?(?:ค้นหา|ค้นเน็ต|ค้นเว็บ|ค้นข้อมูล|ค้นดู|ค้นให้|ค้น|หาข้อมูล|หาให้|ช่วยหา|ลองหา|เสิร์ช|เสิช|เซิร์ช|search)(?:ข้อมูล)?(?:เรื่อง|ว่า|เกี่ยวกับ)?/gi, " ")
+      .replace(/(?:ใน|จาก)(?:อินเทอร์เน็ต|อินเตอร์เน็ต|เน็ต|เว็บ|กูเกิล|google)|ให้หน่อย|หน่อย|ให้ที|ครับ|ค่ะ|คะ|นะ/gi, " ")
+      .replace(/\s+/g, " ").trim();
+    return q || clean(raw);
   }
 
   /** How close two to-do texts are (0..1), by shared character pairs, so "ซื้อนม" finds "ซื้อนมสด 2 ขวด". */
@@ -76,7 +127,7 @@
     return "อากาศแปรปรวน";
   }
 
-  const api = { parse, similar, findTodo, weekKey, weatherWords };
+  const api = { parse, similar, findTodo, weekKey, weatherWords, weather, dayLabel, wantsWeb, webQuery };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.NCmds = api;
 })(typeof window !== "undefined" ? window : globalThis);
