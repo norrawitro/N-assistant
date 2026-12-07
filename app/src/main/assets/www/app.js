@@ -109,8 +109,8 @@
 
   // ---------- tabs ----------
   let currentTab = "live";
-  const TABS = ["read", "kb", "live", "morning", "evening", "chat", "remind", "history", "settings"];
-  const TAB_TITLE = { read: "อ่านออกเสียง", kb: "คลังความรู้", live: "Live", morning: "เช้า", evening: "เย็น", chat: "ผู้ช่วย", remind: "เตือน", history: "ประวัติ", settings: "ตั้งค่า" };
+  const TABS = ["read", "kb", "live", "morning", "evening", "chat", "remind", "calendar", "history", "settings"];
+  const TAB_TITLE = { read: "อ่านออกเสียง", kb: "คลังความรู้", live: "Live", morning: "เช้า", evening: "เย็น", chat: "ผู้ช่วย", remind: "เตือน", calendar: "ปฏิทิน", history: "ประวัติ", settings: "ตั้งค่า" };
   function showTab(name) {
     if (name === "read") name = "live"; // read-aloud now lives on the Live page
     if (!TABS.includes(name)) name = "live";
@@ -123,6 +123,7 @@
     TABS.forEach(t => { const el = $("p-" + t); if (el) el.hidden = t !== name; }); // "read" has no page of its own now
     if (name === "evening") renderChecks();
     if (name === "remind") { renderReminders(); readWhere(); renderPlaceRules(); }
+    if (hooks.tabShown) hooks.tabShown(name);
     if (name === "chat") { renderChat(); setTimeout(() => $("chatLog").lastElementChild?.scrollIntoView({ block: "end" }), 50); }
     window.scrollTo(0, 0);
   }

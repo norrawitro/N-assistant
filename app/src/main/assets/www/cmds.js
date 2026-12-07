@@ -10,6 +10,8 @@
  *   { type: "weekly" }             "สรุปสัปดาห์"
  *   { type: "drive", on }          "เปิดโหมดขับรถ" / "ปิดโหมดขับรถ"
  *   { type: "morning" }            "อ่านสรุปเช้า"
+ *   { type: "calendar", ask, day, name }  "วันพระถัดไปวันไหน", "พรุ่งนี้วันพระไหม", "วันหยุดถัดไป", "วันนี้ขึ้นกี่ค่ำ",
+ *                                  "วันมาฆบูชาปีนี้วันไหน" (ask: nextHoly | isHoly | nextHoliday | isHoliday | monthHolidays | lunar | when)
  *   { type: "weather" }            "อากาศวันนี้เป็นยังไง"
  */
 (function (root) {
@@ -29,8 +31,33 @@
     if (/^(?:ปิด|ออกจาก|เลิก)โหมดขับรถ$/.test(t)) return { type: "drive", on: false };
     if (/^(?:เปิด|เข้า|ใช้)?โหมดขับรถ$/.test(t)) return { type: "drive", on: true };
     if (/^(?:อ่าน|ขอ)?สรุป(?:ตอน)?เช้า(?:ให้ฟัง)?$/.test(t)) return { type: "morning" };
+    const c = calendar(t);
+    if (c) return c;
     const w = weather(t);
     if (w) return w;
+    return null;
+  }
+
+  // ---------- calendar: วันพระ, holidays, the lunar date ----------
+  const NAMED_DAYS = /(มาฆบูชา|วิสาขบูชา|อัฏฐมีบูชา|อาสาฬหบูชา|เข้าพรรษา|ออกพรรษา|ลอยกระทง|สงกรานต์|ปีใหม่|วันแม่|วันพ่อ|จักรี|ฉัตรมงคล|ปิยมหาราช|รัฐธรรมนูญ|นวมินทรมหาราช)/;
+  const IS_ASK = /ไหม|มั้ย|หรือเปล่า|รึเปล่า|หรือไม่|ใช่ไหม|เปล่า/;
+  function calendar(t, now = new Date()) {
+    t = clean(t).replace(/\s+/g, "");
+    const day = /วันนี้|พรุ่งนี้|มะรืน/.test(t) ? dayOffset(t, now) : 0;
+    const named = /(?:วันไหน|วันที่เท่าไ|เมื่อไ|ตรงกับวัน|กี่วัน|วันอะไร|ยังไม่ถึง|อีกนาน)/.test(t) && t.match(NAMED_DAYS);
+    if (named) return { type: "calendar", ask: "when", name: named[1], day: 0 };
+    if (/วันพระ/.test(t)) {
+      if (/วันนี้|พรุ่งนี้|มะรืน/.test(t) && IS_ASK.test(t)) return { type: "calendar", ask: "isHoly", day };
+      if (/ถัดไป|ต่อไป|หน้า|วันไหน|เมื่อไ|อีกกี่วัน|ครั้งหน้า|วันอะไร|ตรงกับ|ล่าสุด/.test(t)) return { type: "calendar", ask: "nextHoly", day: 0 };
+      return null;
+    }
+    if (/วันหยุด/.test(t)) {
+      if (/เดือนนี้|เดือนหน้า|ปีนี้/.test(t)) return { type: "calendar", ask: "monthHolidays", day: 0, next: /เดือนหน้า/.test(t), year: /ปีนี้/.test(t) };
+      if (/วันนี้|พรุ่งนี้|มะรืน/.test(t) && IS_ASK.test(t)) return { type: "calendar", ask: "isHoliday", day };
+      if (/ถัดไป|ต่อไป|หน้า|วันไหน|เมื่อไ|อีกกี่วัน|ครั้งหน้า|ยาว/.test(t)) return { type: "calendar", ask: "nextHoliday", day: 0 };
+      return null;
+    }
+    if (/(?:ขึ้น|แรม)?กี่ค่ำ|จันทรคติ|ข้างขึ้น|ข้างแรม/.test(t)) return { type: "calendar", ask: "lunar", day };
     return null;
   }
 
@@ -127,7 +154,7 @@
     return "อากาศแปรปรวน";
   }
 
-  const api = { parse, similar, findTodo, weekKey, weatherWords, weather, dayLabel, wantsWeb, webQuery };
+  const api = { parse, similar, findTodo, weekKey, weatherWords, weather, dayLabel, wantsWeb, webQuery, calendar };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.NCmds = api;
 })(typeof window !== "undefined" ? window : globalThis);

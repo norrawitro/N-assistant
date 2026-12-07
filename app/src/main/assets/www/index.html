@@ -229,6 +229,38 @@ input[type=password]{width:100%;font:inherit;color:var(--ink);background:var(--b
 .sec-menu h2{padding:8px 16px 10px;margin:0}
 .sec-item{display:flex;align-items:center;gap:12px;width:100%;min-height:54px;padding:10px 16px;border:0;border-top:1px solid var(--line);background:transparent;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
 .sec-item:active{background:var(--line)}
+/* calendar */
+.cal-nav{justify-content:space-between;align-items:center;flex-wrap:nowrap}
+.cal-nav h2{margin:0;flex:1;text-align:center;font-size:1.1rem}
+.cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}
+.cal-wd{text-align:center;font-size:.75rem;color:var(--muted,#888);padding:2px 0}
+.cal-wd.sun{color:#d33}
+.cal-c{position:relative;min-height:52px;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--ink);font:inherit;padding:3px 2px;display:flex;flex-direction:column;align-items:center;gap:1px;cursor:pointer}
+.cal-c.out{opacity:.35}
+.cal-c.sun .cal-n{color:#d33}
+.cal-c.hol{background:rgba(220,40,40,.12)}
+.cal-c.hol .cal-n{color:#d33;font-weight:700}
+.cal-c.today{outline:2px solid var(--accent,#2a7);outline-offset:-2px}
+.cal-c.sel{background:var(--line)}
+.cal-n{font-size:1rem;line-height:1.2}
+.cal-tags{font-size:.62rem;line-height:1.1;text-align:center;color:var(--muted,#888);overflow:hidden;max-height:2.3em}
+.cal-holy{color:#c80;font-weight:700}
+.cal-mine{color:#36c}
+.cal-day{margin-top:10px}
+.cal-day ul{margin:6px 0 0;padding-left:20px}
+.cal-legend span{margin-right:10px}
+/* feature numbers and the red outline around new parts (test build) */
+.fnum{display:inline-block;width:max-content;flex:none;align-self:flex-start;margin:0 4px;padding:0 6px;border-radius:9px;background:#555;color:#fff;font:600 .7rem/1.5 system-ui,sans-serif;vertical-align:middle;letter-spacing:0}
+.live-switch{position:relative}
+.live-switch>.fnum{position:absolute;bottom:16%;left:50%;transform:translateX(-50%)}
+.is-new{outline:2px solid #e11 !important;outline-offset:2px;border-radius:10px}
+.is-new>.fnum,.is-new .fnum.own,.fnum.new{background:#e11}
+.feat-row{display:flex;align-items:center;gap:8px;width:100%;padding:9px 4px;border:0;border-top:1px solid var(--line);background:transparent;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.feat-row .fnum{min-width:34px;text-align:center}
+.feat-row .ft{flex:1}
+.feat-row .fw{font-size:.75rem;color:var(--muted,#888)}
+.feat-flash{animation:featFlash 1.6s ease 2}
+@keyframes featFlash{50%{box-shadow:0 0 0 6px rgba(230,20,20,.45)}}
 .sec-ic{width:28px;text-align:center;font-size:1.2rem}
 .sec-t{flex:1}
 .sec-go{color:var(--muted,#888);font-size:1.4rem}
@@ -308,6 +340,7 @@ pre.log{white-space:pre-wrap;word-break:break-word;max-height:320px;overflow:aut
       <button role="menuitem" type="button" data-go="evening">เย็น</button>
       <button role="menuitem" type="button" data-go="chatlive">พิมพ์คุยกับผู้ช่วย</button>
       <button role="menuitem" type="button" data-go="remind">เตือน</button>
+      <button role="menuitem" type="button" data-go="calendar">ปฏิทิน (วันพระ วันหยุด)</button>
       <button role="menuitem" type="button" data-go="read">อ่านออกเสียง</button>
       <button role="menuitem" type="button" data-go="kb">คลังความรู้</button>
       <button role="menuitem" type="button" data-go="history">ประวัติ</button>
@@ -633,6 +666,37 @@ pre.log{white-space:pre-wrap;word-break:break-word;max-height:320px;overflow:aut
   </section>
 
   <!-- HISTORY -->
+  <!-- CALENDAR -->
+  <section class="panel" id="p-calendar" role="tabpanel" hidden>
+    <div class="card" id="calCard">
+      <div class="row cal-nav">
+        <button class="btn" id="calPrev" type="button" aria-label="เดือนก่อน">‹</button>
+        <h2><span id="calTitle">ปฏิทิน</span></h2>
+        <button class="btn" id="calNext" type="button" aria-label="เดือนถัดไป">›</button>
+      </div>
+      <div class="row" style="justify-content:center"><button class="btn" id="calToday" type="button">วันนี้</button></div>
+      <div class="cal-grid" id="calGrid" role="grid"></div>
+      <p class="small muted cal-legend"><span><b class="cal-holy">พระ</b> วันพระ</span><span><b style="color:#d33">แดง</b> วันหยุด</span><span><b class="cal-mine">●</b> วันของฉัน</span></p>
+      <div class="cal-day" id="calDay" aria-live="polite"></div>
+    </div>
+    <div class="card" id="calMonthCard">
+      <h3><span id="calMonthHead">วันสำคัญเดือนนี้</span></h3>
+      <ol class="kblist" id="calMonthList"></ol>
+      <p class="small muted">วันพระและวันหยุดทางพุทธศาสนาคำนวณจากปฏิทินจันทรคติไทยในเครื่อง ใช้ได้โดยไม่ต้องต่อเน็ต วันหยุดชดเชยเป็นการคาดตามหลักทั่วไป (วันหยุดตรงเสาร์หรืออาทิตย์ ชดเชยวันทำการถัดไป) ส่วนวันหยุดพิเศษที่ ครม. ประกาศเป็นปีๆ ให้เพิ่มเองด้านล่าง</p>
+    </div>
+    <div class="card" id="calMineCard">
+      <h3>เพิ่มวันของฉัน</h3>
+      <p class="small muted">เช่น วันหยุดพิเศษที่ ครม. ประกาศ วันเกิด วันครบรอบ หรือนัดสำคัญ จะขึ้นในปฏิทินและในสรุปตอนเช้า</p>
+      <div class="field"><label for="calMDate">วันที่</label><input type="date" id="calMDate"></div>
+      <div class="field"><label for="calMName">ชื่อ</label><input type="text" id="calMName" placeholder="เช่น วันหยุดพิเศษ, วันเกิดแม่"></div>
+      <label class="toggle"><input type="checkbox" id="calMHoliday"> เป็นวันหยุด (ขึ้นสีแดง)</label>
+      <label class="toggle"><input type="checkbox" id="calMYearly"> ทุกปี (เช่น วันเกิด)</label>
+      <div class="row"><button class="btn primary" id="calMAdd" type="button">เพิ่ม</button></div>
+      <p class="small" id="calMStatus"></p>
+      <ol class="kblist" id="calMineList"></ol>
+    </div>
+  </section>
+
   <section class="panel" id="p-history" role="tabpanel" hidden>
     <div class="card">
       <h2>ส่งออกข้อมูล</h2>
@@ -745,6 +809,7 @@ pre.log{white-space:pre-wrap;word-break:break-word;max-height:320px;overflow:aut
       <div class="field"><label for="sVoice">เสียงพูดภาษาไทย</label><select id="sVoice"><option value="">เสียงไทยเริ่มต้นของเครื่อง</option></select>
         <div class="row"><button class="btn" id="voiceLoad" type="button">ดูเสียงที่มีในเครื่อง</button><button class="btn" id="voiceTest" type="button">ทดสอบเสียงบอทและ AI</button></div>
         <span class="hint" id="voiceStatus">ระหว่างที่ไลฟ์กำลังพูด แตะปุ่ม LIVE หรือกดปุ่มบนหูฟัง เพื่อหยุดพูดแล้วฟังทันที</span></div>
+      <div id="headsetBox">
       <h3>หูฟัง</h3>
       <p class="small muted">ตั้งไว้ล่วงหน้าได้เลย ไม่ต้องต่อหูฟังก่อน แอปจะใช้ค่าที่ตั้งไว้เองทุกครั้งที่ต่อหูฟัง (กดบันทึกด้านล่าง)</p>
       <p class="small" id="headsetNow">ไม่ได้ต่อหูฟัง</p>
@@ -755,6 +820,7 @@ pre.log{white-space:pre-wrap;word-break:break-word;max-height:320px;overflow:aut
         <span class="hint">ขณะที่ไลฟ์กำลังพูด กดปุ่มบนหูฟังจะหยุดพูดแล้วฟังทันทีเสมอ</span></div>
       <button type="button" class="btn" id="btMicBtn" aria-pressed="false">ไมค์หูฟัง Bluetooth: ปิด</button>
       <p class="small muted" id="btStatus">ปุ่มนี้สลับไมค์ทันที (ต้องต่อหูฟังอยู่)</p>
+      </div>
     </div>
     <div class="card">
       <h2>แหล่งข้อมูลจากเว็บ</h2>
@@ -966,6 +1032,7 @@ pre.log{white-space:pre-wrap;word-break:break-word;max-height:320px;overflow:aut
       <h2>สรุปตอนเช้า</h2>
       <div class="field"><label for="sWeatherPlace">เมืองสำหรับสภาพอากาศ</label><input type="text" id="sWeatherPlace" placeholder="เช่น กรุงเทพมหานคร, เชียงใหม่" autocomplete="off"><span class="hint">ข้อมูลจาก Open-Meteo (ฟรี ไม่ต้องสมัคร) ส่งไปเฉพาะชื่อเมือง</span></div>
       <label class="toggle"><input type="checkbox" id="sMorningRead"> อ่านสรุปเช้าให้ฟังหลังกดหยุดเสียงปลุก</label>
+      <label class="toggle"><input type="checkbox" id="sMorningCal" checked> บอกวันพระ วันหยุด และวันของฉันในสรุปเช้า</label>
       <div class="row"><button class="btn" id="calPerm" type="button">ให้อ่านนัดในปฏิทินของเครื่อง</button></div>
       <p class="small muted" id="calStatus"></p>
     </div>
@@ -990,6 +1057,14 @@ pre.log{white-space:pre-wrap;word-break:break-word;max-height:320px;overflow:aut
       <p class="small muted">เก็บในเครื่องเท่านั้น ส่งให้ผู้พัฒนาเองได้ด้วยปุ่มแชร์</p>
       <div class="row"><button class="btn" id="errShow" type="button">ดู</button><button class="btn" id="errShare" type="button">ส่ง log</button><button class="btn" id="errClear" type="button">ล้าง</button></div>
       <pre class="log" id="errLog" hidden></pre>
+    </div>
+    <div class="card" id="featCard">
+      <h2>ฟีเจอร์ทั้งหมด <span class="muted small" id="featCount"></span></h2>
+      <p class="small muted">ทุกฟีเจอร์มีเลขประจำ (#) ที่ไม่เปลี่ยน แจ้งปัญหาด้วยเลขนี้ได้ เช่น "แก้ฟีเจอร์ #5" แตะชื่อเพื่อไปที่ฟีเจอร์นั้น</p>
+      <label class="toggle"><input type="checkbox" id="featNum"> แสดงเลขฟีเจอร์ในหน้าต่างๆ</label>
+      <label class="toggle" id="featOutlineRow"><input type="checkbox" id="featOutline"> แสดงกรอบแดงรอบส่วนที่ปรับปรุงใหม่ (เฉพาะตัวทดสอบ)</label>
+      <div class="row"><button type="button" class="btn" id="featOnlyNew" aria-pressed="false">ดูเฉพาะที่ใหม่</button></div>
+      <div id="featList"></div>
     </div>
     <div class="row"><button class="btn primary" id="sSaveBtn" type="button">บันทึกการตั้งค่า</button></div>
     <p class="status" id="sStatus"></p>
@@ -1046,6 +1121,7 @@ pre.log{white-space:pre-wrap;word-break:break-word;max-height:320px;overflow:aut
 <script src="faq.js"></script>
 <script src="bot.js"></script>
 <script src="cmds.js"></script>
+<script src="cal.js"></script>
 <script src="app.js"></script>
 <script src="features.js"></script>
 </body>

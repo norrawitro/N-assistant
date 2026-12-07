@@ -341,6 +341,46 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
     assert(req && req.head.startsWith("อ่านข้อความทั้งหมดในภาพ"), JSON.stringify(req));
   });
 
+  // ---------- round 2 (2026-12-07): calendar, feature numbers, red outline ----------
+  await check("R2-1. calendar page: วันพระ and holidays", async () => {
+    await evaluate(`NApp.showTab("calendar"); true`);
+    await sleep(300);
+    const r = await evaluate(`({ shown: !document.getElementById("p-calendar").hidden, cells: document.querySelectorAll("#calGrid .cal-c").length, holy: document.querySelectorAll("#calGrid .cal-holy").length, title: document.getElementById("calTitle").textContent, month: document.querySelectorAll("#calMonthList li").length })`);
+    assert(r.shown && r.cells >= 28 && r.holy >= 4 && /25\d\d/.test(r.title) && r.month >= 4, JSON.stringify(r));
+    await evaluate(`document.getElementById("calNext").click(); true`);
+    assert((await evaluate(`document.getElementById("calTitle").textContent`)) !== r.title, "next month did not change");
+    await evaluate(`document.getElementById("calToday").click(); true`);
+  });
+
+  await check("R2-2. ask about วันพระ by voice/typing", async () => {
+    await evaluate(`NApp.showTab("live"); NApp.setLiveMode("ai"); true`);
+    await type("วันพระถัดไปวันไหน");
+    const bot = await until(`(() => { const c = JSON.parse(localStorage.getItem("nLiveConvo") || "[]").filter(m => m.who === "bot" && m.src === "ปฏิทิน"); return c[c.length - 1] || null; })()`, 15000);
+    console.log("    calendar answer:", bot.text);
+    assert(/วันพระ/.test(bot.text) && /ค่ำ/.test(bot.text), bot.text);
+    assert((await evaluate(`NApp.calTodayText()`)).includes("ค่ำ"), "morning summary has no lunar date");
+  });
+
+  await check("R2-3. add my own day; it shows in the calendar", async () => {
+    await evaluate(`NApp.showTab("calendar"); (() => { const $ = id => document.getElementById(id); const d = new Date(); $("calMDate").value = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-15"; $("calMName").value = "วันทดสอบ e2e"; $("calMHoliday").checked = true; $("calMAdd").click(); return true; })()`);
+    const r = await evaluate(`({ saved: JSON.parse(localStorage.getItem("nassistant.calMine") || "[]").some(m => m.name === "วันทดสอบ e2e"), cell: [...document.querySelectorAll("#calGrid .cal-c.hol")].some(c => c.textContent.includes("วันทดสอบ")) })`);
+    assert(r.saved && r.cell, JSON.stringify(r));
+    await evaluate(`document.querySelector('#calMineList [data-mdel]').click(); true`);
+    assert(!(await evaluate(`JSON.parse(localStorage.getItem("nassistant.calMine") || "[]").length`)), "not deleted");
+  });
+
+  await check("R2-4. feature numbers and the red outline around new parts", async () => {
+    const r = await evaluate(`({ n: NApp.features().length, badges: document.querySelectorAll(".fnum.own").length, tr: document.getElementById("modeTr").classList.contains("is-new"), ver: document.getElementById("appVer").textContent })`);
+    assert(r.n >= 49 && r.badges >= 40 && r.tr, JSON.stringify(r));
+    await evaluate(`NApp.openSection("settings", "features"); document.getElementById("featOutline").click(); true`);
+    assert((await evaluate(`document.querySelectorAll(".is-new").length`)) === 0, "outline not turned off");
+    await evaluate(`document.getElementById("featOutline").click(); document.getElementById("featNum").click(); true`);
+    assert((await evaluate(`document.querySelectorAll(".fnum.own").length`)) === 0, "numbers not turned off");
+    await evaluate(`document.getElementById("featNum").click(); document.querySelector('#featList [data-feat="15"]').click(); true`);
+    await sleep(300);
+    assert(await evaluate(`!document.getElementById("p-calendar").hidden && document.querySelectorAll(".is-new").length > 0`), "feature #15 did not open the calendar");
+  });
+
   await check("delete everything", async () => {
     await evaluate(`NApp.showTab("settings"); document.getElementById("dataShow").click(); const c = document.getElementById("wipeConfirm"); c.value = "ลบทั้งหมด"; c.dispatchEvent(new Event("input")); window.alert = () => {}; setTimeout(() => document.getElementById("wipeBtn").click(), 100); true`);
     await sleep(1500);

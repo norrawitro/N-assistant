@@ -45,5 +45,5 @@ test("every element the scripts look up by id exists in index.html", () => {
 
 test("scripts load in order: helpers, then app.js, then features.js", () => {
   const order = [...raw.matchAll(/<script src="([^"]+)"/g)].map(m => m[1]);
-  assert.deepEqual(order, ["kb.js", "faq.js", "bot.js", "cmds.js", "app.js", "features.js"]);
+  assert.deepEqual(order, ["kb.js", "faq.js", "bot.js", "cmds.js", "cal.js", "app.js", "features.js"]);
 });

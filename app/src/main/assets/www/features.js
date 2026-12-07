@@ -179,6 +179,7 @@ ${jLines || "(ไม่มี)"}
       weatherText(place, r.day || 0).then(w => say(w || "ดูสภาพอากาศไม่สำเร็จครับ", "สภาพอากาศ (Open-Meteo)"));
       return true;
     }
+    if (r.type === "calendar") { const a = calAnswer(r); if (!a) return false; say(a, "ปฏิทิน"); return true; }
     return false;
   });
 
@@ -491,6 +492,7 @@ ${jLines || "(ไม่มี)"}
     const s = S(), now = new Date();
     const parts = [`${now.getHours() < 12 ? "อรุณสวัสดิ์" : "สวัสดี"}${s.name ? "ครับ " + s.name : "ครับ"} วันนี้${N.thDate(now)}`];
     const w = await weatherText(); if (w) parts.push(w);
+    const tc = calTodayText(); if (tc) parts.push(tc);
     const cal = calendarText(); if (cal) parts.push(cal);
     const rem = N.remindersOn(N.todayDate()).filter(r => { const n = N.nextAt(r); return n && n.toDateString() === now.toDateString(); });
     if (rem.length) parts.push(`การเตือนวันนี้ ${rem.slice(0, 6).map(r => `${r.time} ${r.text}`).join(" ต่อไป ")}`);
@@ -745,7 +747,7 @@ ${jLines || "(ไม่มี)"}
     const liveCards = {}; for (const k of Object.keys(CARDS)) { const el = $("lc_" + k); if (el) liveCards[k] = el.checked; }
     return {
       taskAi, liveCards, stream: chk("sStream"), memDays: +val("sMemDays") || 0, offline: chk("sOffline"), offlineSpeech: chk("sOfflineSpeech"),
-      weatherPlace: (val("sWeatherPlace") || "").trim(), morningRead: chk("sMorningRead"),
+      weatherPlace: (val("sWeatherPlace") || "").trim(), morningRead: chk("sMorningRead"), morningCal: chk("sMorningCal"),
       quietMs: +val("sQuiet") || 2000, marginDb: +val("sMargin") || 4,
       botRate: +val("sBotRate") || 0, botPitch: +val("sBotPitch") || 1, aiRate: +val("sAiRate") || 0, aiPitch: +val("sAiPitch") || 1,
       btAuto: chk("sBtAuto"), headsetBtn: val("sHeadsetBtn") || "live", headsetLive: chk("sHeadsetLive"),
@@ -757,7 +759,7 @@ ${jLines || "(ไม่มี)"}
   hooks.hydrate.push(s => {
     renderTaskAi(); renderAiList(); renderSttProfiles();
     setC("sStream", s.stream !== false); setV("sMemDays", String(s.memDays || 0)); setC("sOffline", s.offline); setC("sOfflineSpeech", s.offlineSpeech);
-    setV("sWeatherPlace", s.weatherPlace || ""); setC("sMorningRead", s.morningRead);
+    setV("sWeatherPlace", s.weatherPlace || ""); setC("sMorningRead", s.morningRead); setC("sMorningCal", s.morningCal !== false);
     setV("sQuiet", String(s.quietMs || 2000)); setV("sMargin", String(s.marginDb || 4));
     setV("sBotRate", String(s.botRate || 0)); setV("sBotPitch", String(s.botPitch || 1)); setV("sAiRate", String(s.aiRate || 0)); setV("sAiPitch", String(s.aiPitch || 1));
     setC("sBtAuto", s.btAuto); setV("sHeadsetBtn", s.headsetBtn || "live"); setC("sHeadsetLive", s.headsetLive);
@@ -957,6 +959,7 @@ ${jLines || "(ไม่มี)"}
       { key: "morning", icon: "☀️", title: "สรุปตอนเช้าและสภาพอากาศ", heads: ["สรุปตอนเช้า"] },
       { key: "privacy", icon: "🔒", title: "ความเป็นส่วนตัวและข้อมูล", heads: ["ความเป็นส่วนตัวและข้อมูล"] },
       { key: "version", icon: "⬆️", title: "เวอร์ชันและอัปเดต", heads: ["เวอร์ชันแอป", "ย้อนกลับไปเวอร์ชันเก่า"] },
+      { key: "features", icon: "🔢", title: "รายการฟีเจอร์ทั้งหมด (เลขฟีเจอร์)", ids: ["featCard"] },
     ] },
     kb: { name: "คลังความรู้", list: [
       { key: "add", icon: "➕", title: "เพิ่มความรู้ (นำเข้าไฟล์ / พิมพ์เอง)", heads: ["คลังความรู้"] },
@@ -1013,7 +1016,269 @@ ${jLines || "(ไม่มี)"}
     for (const p of Object.keys(SECTIONS)) if (secState[p] && !$("p-" + p).hidden) { openSection(p, null); return true; }
     return prevBack ? prevBack() : false;
   };
+
   buildSections("settings"); buildSections("kb");
+
+  // =====================================================================================
+  // Calendar: month grid with วันพระ, Thai holidays and the user's own days (works offline, see cal.js)
+  // =====================================================================================
+  const K = window.NCal;
+  const MINE_KEY = "nassistant.calMine";
+  const TH_MONTHS = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
+  const TH_MON = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+  const WD = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"];
+  const WD_FULL = ["อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์"];
+  const mine = () => lsGet(MINE_KEY, []);
+  const dateOfNum = n => new Date(n * dayMs);
+  // The user's days in Gregorian year g (yearly ones repeat every year).
+  const mineFor = g => mine().map(m => ({ date: m.yearly ? g + m.date.slice(4) : m.date, name: m.name, holiday: !!m.holiday, mine: true, id: m.id }));
+  const dayInfo = n => K.info(n, mineFor(dateOfNum(n).getUTCFullYear()));
+  const todayNum = () => K.fromDate(new Date());
+  const thDay = n => { const d = dateOfNum(n); return `วัน${WD_FULL[d.getUTCDay()]}ที่ ${d.getUTCDate()} ${TH_MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear() + 543}`; };
+  const shortDay = n => { const d = dateOfNum(n); return `${d.getUTCDate()} ${TH_MON[d.getUTCMonth()]}`; };
+  const inDays = k => k === 0 ? "วันนี้" : k === 1 ? "พรุ่งนี้" : k === 2 ? "มะรืนนี้" : `อีก ${k} วัน`;
+  const offDay = n => { const w = K.weekday(n); return w === 0 || w === 6 || dayInfo(n).holiday; };
+  function findDay(from, test, max = 400) { for (let n = from; n < from + max; n++) if (test(dayInfo(n), n)) return n; return null; }
+  /** Days off in a row around day n (weekends and holidays): [first, last]. */
+  function offStreak(n) { let a = n, b = n; while (offDay(a - 1)) a--; while (offDay(b + 1)) b++; return [a, b]; }
+  const holNames = i => i.days.filter(x => x.holiday).map(x => x.name);
+  const allNames = i => i.days.map(x => x.name);
+  function nextHolidayText(from, max = 400) {
+    const t = todayNum(), n = findDay(from, i => i.holiday, max); if (n == null) return "";
+    const [a, b] = offStreak(n), long = b - a + 1 >= 3 ? ` หยุดยาว ${b - a + 1} วัน ตั้งแต่ ${shortDay(a)} ถึง ${shortDay(b)}` : "";
+    return `วันหยุดถัดไปคือ ${holNames(dayInfo(n)).join(" และ ")} ${thDay(n)} ${inDays(n - t)}${long}`;
+  }
+  function nextHolyText(from) {
+    const t = todayNum(), n = findDay(from, i => i.holy); if (n == null) return "";
+    return `วันพระถัดไป ${thDay(n)} ${inDays(n - t)} ตรงกับ${dayInfo(n).lunar}`;
+  }
+  /** The spoken answer to a calendar question (cmds.js calendar()). */
+  function calAnswer(r) {
+    if (!K) return "ปฏิทินยังไม่พร้อมครับ";
+    const t = todayNum(), n = t + (r.day || 0), i = dayInfo(n), lbl = inDays(r.day || 0);
+    if (r.ask === "lunar") return `${lbl}${thDay(n)} ตรงกับ${i.lunar || "วันที่อยู่นอกช่วงปฏิทินจันทรคติ"}${i.holy ? " เป็นวันพระ" : ""}`;
+    if (r.ask === "isHoly") return i.holy ? `ใช่ครับ ${lbl}เป็นวันพระ ตรงกับ${i.lunar}` : `${lbl}ไม่ใช่วันพระครับ ${nextHolyText(n + 1)}`;
+    if (r.ask === "isHoliday") {
+      const h = holNames(i);
+      if (h.length) return `ใช่ครับ ${lbl}เป็น${h.join(" และ ")}`;
+      const w = K.weekday(n);
+      return (w === 0 || w === 6 ? `${lbl}เป็นวัน${WD_FULL[w]} ไม่ใช่วันหยุดนักขัตฤกษ์ครับ ` : `${lbl}ไม่ใช่วันหยุดครับ `) + nextHolidayText(n + 1);
+    }
+    if (r.ask === "nextHoly") return i.holy && !r.day ? `วันนี้เป็นวันพระครับ ตรงกับ${i.lunar} ต่อไปคือ${nextHolyText(t + 1).replace(/^วันพระถัดไป/, "")}` : nextHolyText(t);
+    if (r.ask === "nextHoliday") return (holNames(i).length ? `วันนี้เป็น${holNames(i).join(" และ ")} ` : "") + nextHolidayText(t + 1);
+    if (r.ask === "monthHolidays") {
+      const d = dateOfNum(t), y = d.getUTCFullYear(), m = r.next ? (d.getUTCMonth() + 1) % 12 : d.getUTCMonth(), yy = r.next && m === 0 ? y + 1 : y;
+      if (r.year) {
+        const list = K.daysOfYear(y).concat(mineFor(y)).filter(x => x.holiday && !x.sub);
+        return `ปี ${y + 543} มีวันหยุด ${list.length} วัน ` + list.map(x => `${shortDay(K.parseKey(x.date))} ${x.name}`).join(" ต่อไป ");
+      }
+      const first = K.dayNum(yy, m + 1, 1), days = new Date(Date.UTC(yy, m + 1, 0)).getUTCDate(), hol = [], holy = [];
+      for (let k = 0; k < days; k++) { const ii = dayInfo(first + k); if (ii.holiday) hol.push(`${k + 1} ${holNames(ii).join(" และ ")}`); if (ii.holy) holy.push(k + 1); }
+      return `เดือน${TH_MONTHS[m]} ${hol.length ? `มีวันหยุด ${hol.length} วัน ${hol.join(" ต่อไป ")}` : "ไม่มีวันหยุดนักขัตฤกษ์"} วันพระ ${holy.length} วัน คือวันที่ ${holy.join(" ")}`;
+    }
+    if (r.ask === "when") {
+      const pick = y => K.daysOfYear(y).concat(mineFor(y)).find(x => !x.sub && x.name.includes(r.name));
+      const d = dateOfNum(t).getUTCFullYear(); let x = pick(d), past = false;
+      if (x && K.parseKey(x.date) < t) { past = true; x = pick(d + 1); }
+      if (!x) return `ไม่พบ${r.name}ในปฏิทินครับ`;
+      const n2 = K.parseKey(x.date);
+      return `${past ? `ปีนี้ผ่านไปแล้ว ครั้งถัดไปคือ` : ""}${x.name} ตรงกับ${thDay(n2)} ${inDays(n2 - t)}`;
+    }
+    return "";
+  }
+  /** วันพระ, holidays and the user's days for the morning summary. */
+  function calTodayText() {
+    if (!K || S().morningCal === false) return "";
+    const t = todayNum(), i = dayInfo(t), parts = [];
+    if (i.lunar) parts.push(`ตรงกับ${i.lunar}`);
+    if (i.holy) parts.push("วันนี้เป็นวันพระ");
+    if (i.days.length) parts.push(`วันนี้เป็น${allNames(i).join(" และ ")}`);
+    const tm = dayInfo(t + 1);
+    if (tm.holy) parts.push("พรุ่งนี้วันพระ");
+    if (tm.days.length) parts.push(`พรุ่งนี้เป็น${allNames(tm).join(" และ ")}`);
+    const nh = nextHolidayText(t + 2, 14); if (nh) parts.push(nh);
+    return parts.join(" ");
+  }
+
+  // ---------- the calendar page ----------
+  let calY, calM, calSel;
+  const shortName = s => s.replace(/^วันหยุดชดเชย/, "ชดเชย").replace(/^วัน(?!พระ)/, "").replace(/เฉลิมพระชนมพรรษา.*/, "เฉลิมฯ").slice(0, 12);
+  function renderCal() {
+    if (!K || !$("calGrid")) return;
+    const first = K.dayNum(calY, calM + 1, 1), startWd = K.weekday(first), days = new Date(Date.UTC(calY, calM + 1, 0)).getUTCDate(), t = todayNum();
+    $("calTitle").textContent = `${TH_MONTHS[calM]} ${calY + 543}`;
+    let h = WD.map((w, i) => `<div class="cal-wd${i === 0 ? " sun" : ""}">${w}</div>`).join("");
+    for (let i = 0; i < 42; i++) {
+      const n = first - startWd + i; if (i % 7 === 0 && n >= first + days) break;
+      const inf = dayInfo(n), d = dateOfNum(n), tags = [];
+      if (inf.holy) tags.push(`<span class="cal-holy">พระ</span>`);
+      const named = inf.days.filter(x => !x.mine)[0]; if (named) tags.push(esc(shortName(named.name)));
+      const my = inf.days.filter(x => x.mine); if (my.length) tags.push(`<span class="cal-mine">● ${esc(my[0].name.slice(0, 8))}</span>`);
+      const cls = ["cal-c", d.getUTCMonth() !== calM ? "out" : "", d.getUTCDay() === 0 ? "sun" : "", inf.holiday ? "hol" : "", n === t ? "today" : "", n === calSel ? "sel" : ""].filter(Boolean).join(" ");
+      const label = `${thDay(n)} ${inf.lunar}${inf.holy ? " วันพระ" : ""} ${allNames(inf).join(" ")}`;
+      h += `<button type="button" class="${cls}" data-n="${n}" aria-label="${esc(label)}"><span class="cal-n">${d.getUTCDate()}</span><span class="cal-tags">${tags.join("<br>")}</span></button>`;
+    }
+    $("calGrid").innerHTML = h;
+    renderCalDay(); renderCalMonth(); renderMine();
+  }
+  function renderCalDay() {
+    const n = calSel, i = dayInfo(n);
+    $("calDay").innerHTML = `<b>${esc(thDay(n))}</b><div class="small">${esc(i.lunar)}${i.holy ? ` · <b class="cal-holy">วันพระ</b>` : ""}</div>`
+      + (i.days.length ? `<ul class="small">${i.days.map(x => `<li>${esc(x.name)}${x.holiday ? ` <b style="color:#d33">(วันหยุด)</b>` : ""}${x.sub ? " <span class=\"muted\">(คาดการณ์)</span>" : ""}${x.mine ? ` <button type="button" class="link-btn" data-mdel="${esc(x.id)}">ลบ</button>` : ""}</li>`).join("")}</ul>` : "")
+      + `<div class="row"><button type="button" class="btn" id="calAddHere">+ เพิ่มวันของฉันวันนี้</button></div>`;
+  }
+  function renderCalMonth() {
+    const first = K.dayNum(calY, calM + 1, 1), days = new Date(Date.UTC(calY, calM + 1, 0)).getUTCDate(), rows = [];
+    for (let k = 0; k < days; k++) {
+      const n = first + k, i = dayInfo(n), names = allNames(i);
+      if (!i.holy && !names.length) continue;
+      const what = [i.holy ? `วันพระ (${i.lunar})` : "", ...i.days.map(x => x.name + (x.holiday ? " · หยุด" : ""))].filter(Boolean).join(", ");
+      rows.push(`<li${i.holiday ? ' style="color:#d33"' : ""}><b>${esc(shortDay(n))}</b> ${esc(what)}</li>`);
+    }
+    $("calMonthHead").textContent = `วันสำคัญเดือน${TH_MONTHS[calM]} ${calY + 543}`;
+    $("calMonthList").innerHTML = rows.join("") || `<li class="muted">ไม่มี</li>`;
+  }
+  function renderMine() {
+    const list = mine().slice().sort((a, b) => a.date.localeCompare(b.date));
+    $("calMineList").innerHTML = list.map(m => { const n = K.parseKey(m.date); return `<li><b>${esc(m.yearly ? shortDay(n) + " ทุกปี" : shortDay(n) + " " + (dateOfNum(n).getUTCFullYear() + 543))}</b> ${esc(m.name)}${m.holiday ? " · หยุด" : ""} <button type="button" class="link-btn" data-mdel="${esc(m.id)}">ลบ</button></li>`; }).join("") || `<li class="muted">ยังไม่มี</li>`;
+  }
+  function calGo(n) { const d = dateOfNum(n); calY = d.getUTCFullYear(); calM = d.getUTCMonth(); calSel = n; renderCal(); }
+  function delMine(id) { lsSet(MINE_KEY, mine().filter(m => m.id !== id)); renderCal(); }
+  if (K && $("calGrid")) {
+    calGo(todayNum());
+    on("calPrev", "click", () => { calM--; if (calM < 0) { calM = 11; calY--; } calSel = K.dayNum(calY, calM + 1, 1); renderCal(); });
+    on("calNext", "click", () => { calM++; if (calM > 11) { calM = 0; calY++; } calSel = K.dayNum(calY, calM + 1, 1); renderCal(); });
+    on("calToday", "click", () => calGo(todayNum()));
+    on("calGrid", "click", e => { const b = e.target.closest("[data-n]"); if (!b) return; const n = +b.dataset.n; if (dateOfNum(n).getUTCMonth() !== calM) calGo(n); else { calSel = n; renderCal(); } });
+    for (const id of ["calDay", "calMineList"]) on(id, "click", e => {
+      const d = e.target.closest("[data-mdel]"); if (d) { delMine(d.dataset.mdel); return; }
+      if (e.target.id === "calAddHere") { $("calMDate").value = K.keyOf(calSel); $("calMName").focus(); $("calMineCard").scrollIntoView({ block: "center" }); }
+    });
+    on("calMAdd", "click", () => {
+      const date = $("calMDate").value, name = $("calMName").value.trim();
+      if (!date || !name) { $("calMStatus").textContent = "ใส่วันที่และชื่อก่อนครับ"; return; }
+      lsSet(MINE_KEY, mine().concat({ id: uid(), date, name, holiday: $("calMHoliday").checked, yearly: $("calMYearly").checked }));
+      $("calMName").value = ""; $("calMStatus").textContent = `เพิ่ม "${name}" แล้ว`;
+      calGo(K.parseKey(date));
+    });
+  }
+  const prevTabShown = hooks.tabShown;
+  hooks.tabShown = name => { if (prevTabShown) prevTabShown(name); if (name === "calendar" && K) calGo(calSel != null && dateOfNum(calSel).getUTCMonth() === calM ? calSel : todayNum()); };
+  N.calAnswer = calAnswer; N.calTodayText = calTodayText;
+
+  // =====================================================================================
+  // Feature numbers: every feature has a fixed number (#N) shown on the page and in a list, so problems can be
+  // reported as "feature #N". Numbers never change: new features are added at the end.
+  // The test build also draws a red outline around what changed in the rounds the tester has not checked yet.
+  // =====================================================================================
+  const NEW_ROUNDS = [1, 2]; // round 1 = the tester's 10 fixes (2026-12-07), round 2 = calendar, numbers, outline
+  const FEATURES = [
+    { n: 1, name: "Live คุยด้วยเสียง", tab: "live", sel: "#liveSwitch", inside: true },
+    { n: 2, name: "วิธีตอบ: บอท + AI / พูดซ้ำ", tab: "live", sel: "#modeAi" },
+    { n: 3, name: "โหมดแปลภาษา", tab: "live", sel: "#modeTr", r: 1 },
+    { n: 4, name: "เลือก AI ที่ใช้ตอบ", tab: "live", sel: "#p-live .ai-pick", inside: true },
+    { n: 5, name: "ปุ่มปิดเสียงตอบ (ตอบเป็นข้อความ)", tab: "live", sel: "#muteBtn", r: 1 },
+    { n: 6, name: "ถามจากภาพใน Live", tab: "live", sel: 'label[for="liveCam"]', r: 1 },
+    { n: 7, name: "โหมดขับรถ", tab: "live", sel: "#driveBtn" },
+    { n: 8, name: "อ่านข้อความออกเสียง / พิมพ์ถาม", tab: "live", sel: "#p-live .readcard" },
+    { n: 9, name: "บันทึกการสนทนา", tab: "live", sel: "#convoCard" },
+    { n: 10, name: "หน้าแรกเลื่อนแล้วหยุดพอดีทีละหน้าจอ", tab: "live", how: "เลื่อนหน้าแรกขึ้นลง", r: 1 },
+    { n: 11, name: "ค้นเน็ตเฉพาะเมื่อมีคำว่า ค้นหา", tab: "live", how: 'พูดว่า "ค้นหาประวัติวัดอรุณ"', r: 1 },
+    { n: 12, name: "ถามสภาพอากาศ ทุกที่ ล่วงหน้า 6 วัน", tab: "live", how: 'พูดว่า "อากาศที่เชียงใหม่พรุ่งนี้เป็นยังไง"', r: 1 },
+    { n: 13, name: "ถามวันพระ วันหยุด ข้างขึ้นข้างแรม", tab: "live", how: 'พูดว่า "วันพระถัดไปวันไหน" หรือ "วันหยุดถัดไป"', r: 2 },
+    { n: 14, name: "คำสั่งเสียง งานค้าง ไดอารี่ สรุปสัปดาห์", tab: "live", how: 'พูดว่า "เพิ่มงานซื้อนม"' },
+    { n: 15, name: "ปฏิทิน วันพระ วันหยุด", tab: "calendar", sel: "#calCard", r: 2 },
+    { n: 16, name: "วันสำคัญของเดือน", tab: "calendar", sel: "#calMonthCard", r: 2 },
+    { n: 17, name: "เพิ่มวันของฉัน (วันหยุดพิเศษ วันเกิด)", tab: "calendar", sel: "#calMineCard", r: 2 },
+    { n: 18, name: "เพิ่มความรู้ (นำเข้าไฟล์ / พิมพ์เอง)", tab: "kb", sec: "add" },
+    { n: 19, name: "จัดการความรู้ (ดู แก้ไข ลบ)", tab: "kb", sec: "manage", r: 1 },
+    { n: 20, name: "ค้นในคลังตามความหมาย", tab: "kb", sec: "search" },
+    { n: 21, name: "วิเคราะห์ภาพ / อ่านข้อความจากภาพ", tab: "kb", sec: "image", r: 1 },
+    { n: 22, name: "ถอดเสียงจากไฟล์", tab: "kb", sec: "stt" },
+    { n: 23, name: "คำตอบที่จำไว้", tab: "kb", sec: "memory" },
+    { n: 24, name: "ความรู้พื้นฐานในแอป", tab: "kb", sec: "faq" },
+    { n: 25, name: "Morning Beep แผนวันนี้", tab: "morning", sel: "#p-morning > .card:first-child" },
+    { n: 26, name: "สรุปตอนเช้าอ่านออกเสียง (มีวันพระ วันหยุด)", tab: "morning", sel: "#p-morning .card:has(#morningReadBtn)", r: 2 },
+    { n: 27, name: "ทบทวนตอนเย็น", tab: "evening", sel: "#p-evening .card:has(#eChecks)" },
+    { n: 28, name: "บันทึกประจำวัน (ไดอารี่)", tab: "evening", sel: "#p-evening .card:has(#jText)" },
+    { n: 29, name: "สรุปรายสัปดาห์จาก AI", tab: "evening", sel: "#p-evening .card:has(#weeklyBtn)" },
+    { n: 30, name: "เตือนความจำ", tab: "remind", sel: "#p-remind .card:has(#rText)" },
+    { n: 31, name: "รายการงาน", tab: "remind", sel: "#p-remind .card:has(#todoList)" },
+    { n: 32, name: "เตือนตามสถานที่", tab: "remind", sel: "#p-remind .card:has(#prText)" },
+    { n: 33, name: "ส่งออกข้อมูล", tab: "history", sel: "#p-history > .card:first-child" },
+    { n: 34, name: "นาฬิกาปลุก", tab: "settings", sec: "alarm" },
+    { n: 35, name: "ข้อมูลส่วนตัว", tab: "settings", sec: "me" },
+    { n: 36, name: "คำปลุกและเสียงพูด", tab: "settings", sec: "voice" },
+    { n: 37, name: "ตั้งค่าหูฟังล่วงหน้า", tab: "settings", sel: "#headsetBox", r: 1 },
+    { n: 38, name: "รายชื่อ AI (เพิ่ม ลบ แก้ไข ทดสอบ)", tab: "settings", sec: "ailist", r: 1 },
+    { n: 39, name: "AI หลักและการเชื่อมต่อ", tab: "settings", sec: "ai" },
+    { n: 40, name: "AI สำรอง บุคลิก และ AI แยกตามงาน", tab: "settings", sec: "aimore" },
+    { n: 41, name: "จัดการโมเดล Ollama", tab: "settings", sec: "ollama" },
+    { n: 42, name: "แหล่งข้อมูลจากเว็บ", tab: "settings", sec: "web" },
+    { n: 43, name: "หน้าตาแอปและหน้าแรก", tab: "settings", sec: "look" },
+    { n: 44, name: "ตั้งค่าสรุปตอนเช้าและสภาพอากาศ", tab: "settings", sec: "morning", r: 2 },
+    { n: 45, name: "ความเป็นส่วนตัวและข้อมูล", tab: "settings", sec: "privacy" },
+    { n: 46, name: "เวอร์ชันและอัปเดต", tab: "settings", sec: "version" },
+    { n: 47, name: "เมนูแยกหมวด (ตั้งค่า คลังความรู้)", tab: "settings", sel: "#settingsMenu", r: 1, noBox: true },
+    { n: 48, name: "เลขฟีเจอร์และรายการฟีเจอร์ทั้งหมด", tab: "settings", sec: "features", r: 2 },
+    { n: 49, name: "กรอบแดงรอบส่วนที่ปรับปรุงใหม่", tab: "settings", sel: "#featOutlineRow", r: 2 },
+  ];
+  const FEAT_KEY = "nassistant.feat";
+  const featPrefs = () => Object.assign({ num: true, outline: true }, lsGet(FEAT_KEY, {}));
+  let appVersion = "เว็บ"; try { if (A && A.info) appVersion = JSON.parse(A.info()).version || ""; } catch {}
+  const testBuild = !A || /-test$/.test(appVersion);
+  const isNewF = f => testBuild && featPrefs().outline && NEW_ROUNDS.includes(f.r);
+  const featTarget = f => f.sel ? document.querySelector(f.sel) : f.sec ? document.querySelector(`#p-${f.tab} > .card[data-sec="${f.sec}"]`) : null;
+  const TAB_NAME = { live: "Live", calendar: "ปฏิทิน", kb: "คลังความรู้", morning: "เช้า", evening: "เย็น", remind: "เตือน", history: "ประวัติ", settings: "ตั้งค่า" };
+  function featWhere(f) {
+    if (f.how) return f.how;
+    const card = featTarget(f) && featTarget(f).closest(".card[data-sec]");
+    const sec = SECTIONS[f.tab] && SECTIONS[f.tab].list.find(s => s.key === (f.sec || (card && card.dataset.sec)));
+    return TAB_NAME[f.tab] + (sec ? " › " + sec.title : "");
+  }
+  function badge(f, cls) { const b = document.createElement("span"); b.className = "fnum " + cls + (isNewF(f) ? " new" : ""); b.textContent = "#" + f.n; b.title = f.name; return b; }
+  function markFeatures() {
+    document.querySelectorAll(".fnum.own,.fnum.sec").forEach(x => x.remove());
+    document.querySelectorAll(".is-new").forEach(x => x.classList.remove("is-new"));
+    const p = featPrefs();
+    for (const f of FEATURES) {
+      const el = featTarget(f), nw = isNewF(f);
+      if (el && p.num) {
+        const h = /^H[23]$/.test(el.tagName) ? el : el.querySelector(":scope > h2, :scope > h3, :scope > .row > h2, :scope > .row > h3, :scope > div > h3");
+        if (h) h.appendChild(badge(f, "own"));
+        else if (/^(DIV|SECTION)$/.test(el.tagName)) el.prepend(badge(f, "own"));
+        else if (f.inside || el.parentElement.classList.contains("seg")) el.appendChild(badge(f, "own")); // inside, so the Live screen keeps its height
+        else el.insertAdjacentElement("afterend", badge(f, "own")); // buttons whose text changes: next to them
+      }
+      const card = el && el.closest(".card[data-sec]"), sec = f.sec || (card && card.dataset.sec);
+      const item = sec ? document.querySelector(`#${f.tab}Menu [data-sec-open="${sec}"]`) : null;
+      if (item && p.num) item.querySelector(".sec-t").appendChild(badge(f, "sec"));
+      if (!nw) continue;
+      if (el && !f.noBox) el.classList.add("is-new"); // a whole page menu is not boxed, only its number is red
+      if (item) item.classList.add("is-new");
+      const go = document.querySelector(`#menu [data-go="${f.tab}"]`); if (go) go.classList.add("is-new");
+      if (f.tab === "settings" && $("settingsBtn")) $("settingsBtn").classList.add("is-new");
+    }
+    renderFeatList();
+  }
+  let featOnlyNew = false;
+  function renderFeatList() {
+    if (!$("featList")) return;
+    const list = FEATURES.filter(f => !featOnlyNew || NEW_ROUNDS.includes(f.r));
+    const nNew = FEATURES.filter(f => NEW_ROUNDS.includes(f.r)).length;
+    $("featCount").textContent = `ทั้งหมด ${FEATURES.length} ฟีเจอร์ · ใหม่ ${nNew}`;
+    $("featList").innerHTML = list.map(f => `<button type="button" class="feat-row" data-feat="${f.n}"><span class="fnum${NEW_ROUNDS.includes(f.r) ? " new" : ""}">#${f.n}</span><span class="ft">${esc(f.name)}<br><span class="fw">${esc(featWhere(f))}</span></span>${NEW_ROUNDS.includes(f.r) ? '<span class="fnum new">ใหม่</span>' : ""}</button>`).join("");
+  }
+  function goFeature(n) {
+    const f = FEATURES.find(x => x.n === n); if (!f) return;
+    const el = featTarget(f), card = el && el.closest(".card[data-sec]"), sec = f.sec || (card && card.dataset.sec);
+    if (sec && SECTIONS[f.tab]) openSection(f.tab, sec); else N.showTab(f.tab);
+    if (f.how && f.tab === "live") $("liveStatus").textContent = `ฟีเจอร์ #${f.n} ${f.name}: ${f.how}`;
+    if (el) setTimeout(() => { el.scrollIntoView({ block: "center" }); el.classList.remove("feat-flash"); void el.offsetWidth; el.classList.add("feat-flash"); }, 120);
+  }
+  N.features = () => FEATURES.map(f => ({ n: f.n, name: f.name, isNew: NEW_ROUNDS.includes(f.r), where: featWhere(f) }));
+  N.goFeature = goFeature; N.markFeatures = markFeatures;
+
 
   // ---------- home page: scrolling stops on whole screens (Live, reading, conversation), never half-way ----------
   // Done here rather than with CSS scroll-snap: that gets stuck when the first screen is taller than the display
@@ -1064,6 +1329,19 @@ ${jLines || "(ไม่มี)"}
   window.addEventListener("resize", homeSnap);
   for (const id of ["updBanner", "permWarn"]) if ($(id)) new MutationObserver(fitHome).observe($(id), { attributes: true, childList: true });
   homeSnap();
+
+
+  // ---------- feature numbers: start ----------
+  if ($("featNum")) {
+    $("featNum").checked = featPrefs().num; $("featOutline").checked = featPrefs().outline;
+    if (!testBuild) $("featOutlineRow").hidden = true;
+    const setPref = (k, v) => { const p = featPrefs(); p[k] = v; lsSet(FEAT_KEY, p); markFeatures(); };
+    on("featNum", "change", e => setPref("num", e.target.checked));
+    on("featOutline", "change", e => setPref("outline", e.target.checked));
+    on("featOnlyNew", "click", e => { featOnlyNew = !featOnlyNew; e.target.setAttribute("aria-pressed", String(featOnlyNew)); renderFeatList(); });
+    on("featList", "click", e => { const b = e.target.closest("[data-feat]"); if (b) goFeature(+b.dataset.feat); });
+  }
+  markFeatures();
 
   // ---------- start ----------
   hooks.liveMode(N.liveMode());

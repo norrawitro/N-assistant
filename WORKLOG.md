@@ -1054,3 +1054,46 @@ weather check used the real Open-Meteo service. Swipes on the home page were als
 emulator (normal and translation mode, down and up).
 Not tested: a real headset (Bluetooth or wired), real microphone and speech, a real camera photo, a real vision
 or translation AI, a real phone.
+
+## 2026-12-07: round 2: calendar, feature numbers, red outline around new parts
+
+Request: the owner listed 3 items ("เริ่มทำเลย"). Also fixed CI: unit tests ran as `node --test tests/`, which Node 26 rejects, so runs 87-89 built no APK. Fixed in c57014e (`tests/*.test.js`).
+
+### What was built
+- **Calendar (feature #15-17, new page "ปฏิทิน" in the menu):**
+  - **Month grid:**
+    - shows วันพระ ("พระ"), holidays in red, and the user's own days;
+    - tap a day to see its Thai lunar date (e.g. แรม 13 ค่ำ เดือน 12) and what the day is;
+    - a list of the month's important days.
+  - **`cal.js` (new, pure, tested in Node):** works offline.
+    - **Thai lunar calendar:** the year types (athikamat/athikawan) for 1914-2157 come from the python `holidays` library (MIT), from the published Thai lunar calendar.
+    - **วันพระ:** 8 and 15 waxing, 8 waning, and the last day of each month.
+    - **Buddhist holidays:** มาฆบูชา, วิสาขบูชา, อาสาฬหบูชา, เข้าพรรษา, ออกพรรษา, ลอยกระทง, อัฏฐมีบูชา.
+    - **Fixed holidays.**
+    - **Estimated substitution days:** a holiday on a weekend gives the next working day off.
+    - **Checked against published dates:** มาฆบูชา/วิสาขบูชา/อาสาฬหบูชา 2023-2027 all match.
+  - **"วันของฉัน":** the user adds special cabinet holidays, birthdays and similar days (once or every year), shown as holidays if ticked.
+  - **Voice/typed questions (feature #13):** "วันพระถัดไปวันไหน", "พรุ่งนี้วันพระไหม", "วันหยุดถัดไป" (with long weekends), "วันหยุดเดือนนี้", "วันนี้ขึ้นกี่ค่ำ", "วันมาฆบูชาปีนี้วันไหน".
+  - **Morning summary (feature #26, setting `sMorningCal`, on by default):** the lunar date, วันพระ today or tomorrow, named days today or tomorrow, and the next holiday within 14 days.
+- **Feature numbers (#48):**
+  - Every feature has a fixed number. The 49 features are listed in `FEATURES` in features.js; new ones go at the end and numbers never change.
+  - A small "#N" sits on each feature's card/button and on the section menu rows.
+  - "ตั้งค่า › รายการฟีเจอร์ทั้งหมด" lists all of them with where they are; tapping one goes there and flashes it. Numbers can be hidden.
+- **Red outline (#49, test build only, version ending in "-test"):**
+  - Features changed in rounds not yet checked on a phone (`NEW_ROUNDS = [1, 2]`: the 10 fixes and this round) get a red outline. So do their section rows, their menu entry and the gear button.
+  - It can be turned off in the feature list.
+  - When the tester has checked a round, remove it from `NEW_ROUNDS`.
+
+### Not done / limits
+- **Special cabinet holidays** (วันหยุดพิเศษ) can't be computed; the user adds them. Substitution days are an estimate and are marked "คาดการณ์".
+- **The phone's calendar** is still read only for today's appointments in the morning summary (unchanged).
+
+### Checks
+- Unit tests: 31/31. New `tests/cal.test.js` checks the Buddhist holidays 2023-2027 against published dates, the วันพระ of Dec 2026, that every lunar month has 4 holy days, substitution days and the Thai calendar questions.
+- Emulator e2e (debug test build, mock Ollama): 34/34, including 4 new checks:
+  - the calendar page;
+  - "วันพระถัดไปวันไหน" answered as "วันพระถัดไป วันพุธที่ 9 ธันวาคม 2569 มะรืนนี้ ตรงกับแรม 15 ค่ำ เดือน 12";
+  - adding and deleting my own day;
+  - feature numbers, the outline toggle, and jumping to feature #15.
+- **Found by e2e and fixed:** the #1 and #4 badges each took a row of their own and made the Live screen taller than the display, which broke the home page snapping. They now sit inside the Live button and the AI picker.
+- **Not tested:** a real phone.
