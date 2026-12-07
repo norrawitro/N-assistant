@@ -45,7 +45,7 @@ jobs:
         run: ./gradlew assembleProdRelease assembleBetaRelease --no-daemon --stacktrace
 
       - name: Run page logic tests
-        run: node --test tests/
+        run: node --test tests/*.test.js
 
       - name: Name the APK by version
         run: |
