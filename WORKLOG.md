@@ -1117,7 +1117,10 @@ Request: the owner asked to finish the app (CI e2e still had 3 failing checks) a
 
 ### CI emulator test (3 failures in run 91), causes and fixes
 - **run-as on the release build:** `run-as` works only for debuggable apps. The CI emulator image is `google_apis` (userdebug), where `adb root` works, so the test switches adbd to root at the start (before forwarding ports, since it restarts adbd) and reads the file from `/data/data/…` when run-as is refused.
-- **"asked the AI before searching the web":** a real app bug (above), seen on CI because its slower emulator was still busy with the previous answer.
+- **"asked the AI before searching the web":** two causes.
+  - A real app bug (above): on the slower CI emulator the AI was still busy with the previous answer, so the search skipped the web.
+  - The check itself: it judged by time (no AI request within 1.5 s), but when the sites answer quickly the AI is rightly asked within a second. It also took a late AI answer to the question before as the answer to the search.
+  - The check now reads a web trace (`NApp.webTrace()`: the sites tried and what came after) and only counts an AI answer whose question is the search.
 - **Home snap on a small screen:** on a small screen the Live screen is taller than the display and scrolls freely by design, so the test scrolled inside it and nothing snapped. The test now starts from the end of the Live screen, waits up to 6 s for the snap, and also checks that the page stays put inside the tall Live screen.
 
 ### Checks

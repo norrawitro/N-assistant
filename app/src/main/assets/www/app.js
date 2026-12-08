@@ -271,10 +271,13 @@
     }).filter(Boolean);
   }
   let webWait = null; // { id, q, idx, list, timer }
+  // The last searches, in order: which sites were tried and what came after (for the error log and the e2e test).
+  const webTrace = [];
   function startWeb(q) {
     setLight("bot-work");
     const list = [{ name: "วิกิพีเดีย", url: WIKI_TEMPLATE }, ...parseWebSources(settings().webSources)];
     webWait = { id: "w" + uid(), q, idx: 0, list, timer: null };
+    webTrace.push(webWait.trace = { q, at: Date.now(), tried: [], then: "" }); if (webTrace.length > 20) webTrace.shift();
     tryWebSource();
   }
   function tryWebSource() {
@@ -282,12 +285,14 @@
     clearTimeout(w.timer);
     if (w.idx >= w.list.length) { // no source had it: the AI answers alone (after its current answer, if busy)
       webWait = null;
+      if (w.trace) w.trace.then = liveJob ? "ai-queue" : "ai";
       if (liveJob) { liveQueue.push(w.q); liveReply("ไม่พบในเว็บ จะส่งให้เอไอต่อจากคำตอบแรกครับ", "bot"); renderConvo(); }
       else askLiveAI(w.q);
       return;
     }
     const query = (window.NKb ? NKb.cleanQuery(w.q) : "") || w.q;
     w.timer = setTimeout(() => { if (webWait === w) { w.idx++; tryWebSource(); } }, 10000);
+    if (w.trace) w.trace.tried.push(w.list[w.idx].name);
     A.webSearch(w.id, query, w.list[w.idx].url);
   }
   // Wikipedia and the other sites are used only when the title really matches the question's words.
@@ -299,6 +304,7 @@
     const src = w.list[w.idx];
     if (r.extract && wikiRelevant(w.q, r.title || "", r.extract)) {
       webWait = null;
+      if (w.trace) w.trace.then = "web:" + src.name;
       const answer = `จาก${src.name} เรื่อง${r.title} ${NKb.excerpt(r.extract, 260)}`;
       remember(w.q, answer); // asked again later, the same answer comes from memory
       liveReply(answer, "bot", { src: src.name });
@@ -2237,6 +2243,7 @@ ${contextText(date)}
   window.NApp = {
     A, $, esc, uid, pad, keyOf, dateOf, hhmm, thDate, thShort, todayDate, hooks, handlers,
     docs: () => docs, save, settings, DEFAULT_SETTINGS, secGet, secPut, SECRET_KEYS,
+    webTrace: () => webTrace.map(w => ({ ...w, tried: [...w.tried] })),
     addConvo, liveReply, liveOn, setLive, showTab, setLiveMode, askLiveAI, startReading, renderConvo,
     buildJob, startJob, aiChoices, choiceLabel, currentChoice, choiceSettings, cleanText, parseJsonLoose, isPending, setPending, clearPending,
     kbFiles, kbAll, addKbFile, memList, saveMem, pruneMem, reminders, remindersOn, reminderWhen, nextAt, today, getDay, allDays, recentNotes, contextText,

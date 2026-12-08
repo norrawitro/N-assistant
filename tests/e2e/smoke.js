@@ -234,13 +234,15 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
     await until(() => chats() > before, 6000).catch(() => {});
     assert(chats() > before, "the AI was not asked at once: " + JSON.stringify(await evaluate(`JSON.parse(localStorage.getItem("nLiveConvo") || "[]").slice(-3).map(m => m.who + ": " + m.text.slice(0, 60))`)));
     await sleep(4000);
-    before = chats();
+    // The web goes first: the AI is asked only after every site was tried and none had it. (Timing alone cannot
+    // show this: when the sites answer quickly, the AI is asked within a second, which is right.)
     await type("ค้นหาประวัติวัดอรุณ");
-    await sleep(1500);
-    assert(chats() === before, "asked the AI before searching the web");
+    const tr = await until(`NApp.webTrace().filter(w => /วัดอรุณ/.test(w.q)).pop() || null`, 5000);
+    assert(tr.tried[0] === "วิกิพีเดีย", "the web was not searched: " + JSON.stringify(tr));
     // The web answers (src วิกิพีเดีย) or, when no site has it, the AI is asked afterwards.
-    const ans = await until(`(() => { const c = JSON.parse(localStorage.getItem("nLiveConvo") || "[]"); const i = c.map(m => m.text).lastIndexOf("ค้นหาประวัติวัดอรุณ"); return c.slice(i + 1).find(m => m.who === "bot" && /วิกิพีเดีย|เว็บ/.test((m.src || "") + m.text)) || (c.slice(i + 1).some(m => m.who === "app") && "ai"); })()`, 40000);
-    console.log("    search answered by:", typeof ans === "string" ? ans : (ans.src || "") + " " + ans.text.slice(0, 60));
+    const ans = await until(`(() => { const c = JSON.parse(localStorage.getItem("nLiveConvo") || "[]"); const i = c.map(m => m.text).lastIndexOf("ค้นหาประวัติวัดอรุณ"); return c.slice(i + 1).find(m => m.who === "bot" && /วิกิพีเดีย|เว็บ/.test((m.src || "") + m.text)) || (c.slice(i + 1).some(m => m.who === "app" && /วัดอรุณ/.test(m.q || "")) && "ai"); })()`, 40000); // an AI answer to this question (a late answer to the one before does not count)
+    console.log("    search answered by:", typeof ans === "string" ? ans : (ans.src || "") + " " + ans.text.slice(0, 60), "· web trace", JSON.stringify(await evaluate(`NApp.webTrace().filter(w => /วัดอรุณ/.test(w.q)).pop()`)));
+    if (ans === "ai") assert(/^ai/.test((await evaluate(`NApp.webTrace().filter(w => /วัดอรุณ/.test(w.q)).pop()`)).then), "the AI answered without the web finishing first");
   });
 
   await check("7. mute button: answers as text only", async () => {
@@ -433,7 +435,7 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
     assert(!(await evaluate(after)).some(m => /^รับทราบครับ จะส่งให้เอไอ/.test(m.text)), "the search went to the AI queue instead of the web");
     assert(chats() === before + 1, "asked the AI before searching the web");
     // The web answers, or (no site had it) the AI is asked afterwards.
-    const ans = await until(`(${after}).find(m => m.who === "bot" && /วิกิพีเดีย|เว็บ/.test((m.src || "") + m.text)) || ((${after}).some(m => m.who === "app") && "ai")`, 40000);
+    const ans = await until(`(${after}).find(m => m.who === "bot" && /วิกิพีเดีย|เว็บ/.test((m.src || "") + m.text)) || ((${after}).some(m => m.who === "app" && /วัดอรุณ/.test(m.q || "")) && "ai")`, 40000);
     console.log("    search while busy answered by:", typeof ans === "string" ? ans : (ans.src || "") + " " + ans.text.slice(0, 60));
   });
 
