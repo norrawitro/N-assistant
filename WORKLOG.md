@@ -1124,4 +1124,12 @@ Request: the owner asked to finish the app (CI e2e still had 3 failing checks) a
 - **Home snap on a small screen:** on a small screen the Live screen is taller than the display and scrolls freely by design, so the test scrolled inside it and nothing snapped. The test now starts from the end of the Live screen, waits up to 6 s for the snap, and also checks that the page stays put inside the tall Live screen.
 
 ### Checks
-- Unit tests: 31/31.
+- Unit tests: 32/32 (new `tests/live.test.js` for the end word).
+- Emulator e2e: 38/38 on the local emulator at 1080x2400, at 720x1280, and at 320x640 (the CI size, where the Live screen is taller than the display). New checks:
+  - R3-1 push-to-talk;
+  - R3-2 search while the AI is busy;
+  - R3-3 refresh keeps all data (to-dos, settings, conversation, same number of stored keys);
+  - R3-4 end word.
+- CI run 93 (release-signed test build 1.0.93 on the CI emulator): e2e 38/38, the first fully green e2e since the job was added.
+- An earlier local run had 13 timeouts after driving mode. The cause was the emulator, not the app: it had run for 2 days (load average 34, system_server watchdog stalls, many ANRs of Google apps and none of ours). Clean after a cold boot. The test now prints what is on screen when the page stops answering.
+- **Not tested:** a real phone and a real microphone. The tap-to-send and the end word are driven through the same code paths, but not with real speech.
