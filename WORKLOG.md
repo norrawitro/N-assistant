@@ -1133,3 +1133,15 @@ Request: the owner asked to finish the app (CI e2e still had 3 failing checks) a
 - CI run 93 (release-signed test build 1.0.93 on the CI emulator): e2e 38/38, the first fully green e2e since the job was added.
 - An earlier local run had 13 timeouts after driving mode. The cause was the emulator, not the app: it had run for 2 days (load average 34, system_server watchdog stalls, many ANRs of Google apps and none of ours). Clean after a cold boot. The test now prints what is on screen when the page stops answering.
 - **Not tested:** a real phone and a real microphone. The tap-to-send and the end word are driven through the same code paths, but not with real speech.
+
+## 2026-12-08: checks before sending an APK
+
+Request: the owner asked to write down the mistakes that reached the phone, so the app is tested against them before it is sent.
+
+- New `CHECK-BEFORE-SENDING.md` (in Thai): 10 past mistakes, the date of each, and how to check for it. Phone-only checks are listed apart and must be reported as not done.
+- New `tests/before-send.sh <new.apk> <last sent apk>`: 8 checks on an emulator. Checks the package, that the file name has the version, the release key, that it is not a debug build, a newer versionCode, an update over the last sent APK, a start without a crash, and no duplicated data files in Documents/N-assistant.
+- Tried on a debug APK: refused by 6 checks. On 1.0.93 over 1.0.92: 7 pass; check 8 fails because of a real open bug (noted, not fixed yet).
+- Open bugs found today (noted, not fixed):
+  - The phone said "package conflicts with an existing package" for 1.0.93. All CI test APKs share the release key and the package name, so the phone probably has a test app signed with another key. Waiting for the installed version.
+  - The data copy `Documents/N-assistant/ข้อมูล N-assistant.json` is saved with MIME text/markdown. Android names it `…json.md`, so the lookup never finds it and every save makes a new "(N)" file (45 on the emulator). The copy is also never read back after a reinstall. Until this is fixed, the data lives only inside the app.
+- CI run 94 e2e had failed at the emulator download ("Premature EOF"). After a rerun it passed 38/38.
