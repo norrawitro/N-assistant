@@ -53,6 +53,7 @@ p{margin:0}
 /* tabs */
 /* Top bar: menu (old features) on the left, settings on the right */
 .topbar{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.topbar .title{flex:1;text-align:center}.topbar #refreshBtn{margin-right:-6px}
 .topbar .title{font:700 1.05rem var(--f-display);letter-spacing:.02em;border:0;background:transparent;color:var(--ink);padding:8px 12px;border-radius:10px;cursor:pointer}
 .icon-btn{width:44px;height:44px;display:grid;place-items:center;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:12px;cursor:pointer;font-size:1.25rem;line-height:1}
 .icon-btn svg{width:22px;height:22px}
@@ -253,6 +254,7 @@ input[type=password]{width:100%;font:inherit;color:var(--ink);background:var(--b
 .fnum{display:inline-block;width:max-content;flex:none;align-self:flex-start;margin:0 4px;padding:0 6px;border-radius:9px;background:#555;color:#fff;font:600 .7rem/1.5 system-ui,sans-serif;vertical-align:middle;letter-spacing:0}
 .live-switch{position:relative}
 .live-switch>.fnum{position:absolute;bottom:16%;left:50%;transform:translateX(-50%)}
+.live-switch>.fnum+.fnum{margin-left:1.6em}.live-switch>.fnum:has(+.fnum){margin-left:-1.6em}
 .is-new{outline:2px solid #e11 !important;outline-offset:2px;border-radius:10px}
 .is-new>.fnum,.is-new .fnum.own,.fnum.new{background:#e11}
 .feat-row{display:flex;align-items:center;gap:8px;width:100%;padding:9px 4px;border:0;border-top:1px solid var(--line);background:transparent;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
@@ -329,6 +331,9 @@ pre.log{white-space:pre-wrap;word-break:break-word;max-height:320px;overflow:aut
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
       </button>
       <button class="title" id="viewTitle" type="button" aria-label="กลับหน้าแรก Live">Live</button>
+      <button class="icon-btn" id="refreshBtn" type="button" aria-label="เริ่มระบบแอปใหม่ (ข้อมูลไม่หาย)" title="เริ่มระบบแอปใหม่ (ข้อมูลไม่หาย)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
+      </button>
       <button class="icon-btn" id="settingsBtn" type="button" aria-label="ตั้งค่า">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
       </button>
@@ -789,6 +794,9 @@ pre.log{white-space:pre-wrap;word-break:break-word;max-height:320px;overflow:aut
         <span class="label">เสียงบอกว่ากำลังฟัง (เสียงติ๊ดตอนไลฟ์เริ่มฟัง)</span>
         <button type="button" class="btn" id="liveTone" aria-pressed="false">เสียงบอกว่ากำลังฟัง: ปิด</button>
       </div>
+      <label class="toggle" id="sLivePttRow"><input type="checkbox" id="sLivePtt" checked> ปุ่ม Live แบบ PTT: แตะครั้งแรกเปิด แตะอีกครั้งส่งคำพูดทันที (ไม่ต้องรอหยุดพูด) กดค้างเพื่อปิด Live</label>
+      <div class="field" id="sEndWordRow"><label for="sEndWord">คำบอกว่าพูดจบ (พูดคำนี้ท้ายประโยค แอปจะส่งทันทีโดยไม่ต้องรอเงียบ คำนี้ไม่ถูกส่งไปด้วย เว้นว่างเพื่อปิด)</label>
+        <input id="sEndWord" type="text" value="ทราบแล้วเปลี่ยน" autocomplete="off"></div>
       <h3>ห้องและการฟัง</h3>
       <div class="alarm-row">
         <div class="field"><label for="sQuiet">หยุดพูดนานเท่าไรจึงถือว่าพูดจบ</label>

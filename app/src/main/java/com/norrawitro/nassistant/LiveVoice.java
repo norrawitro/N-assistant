@@ -112,18 +112,76 @@ final class LiveVoice implements RecognitionListener, TextToSpeech.OnInitListene
     private float noiseFloor = Float.NaN;
     private long lastSoundAt;
 
-    private void onQuiet() {
+    /**
+     * The end word ("ทราบแล้วเปลี่ยน" by default, like a radio "over"): when the person says it, they have finished.
+     * What was said before it is sent at once, the word itself is dropped. Empty: not used. Spaces are ignored when
+     * matching, because the recognizer may write "ทราบแล้ว เปลี่ยน".
+     */
+    private String endWord = "ทราบแล้วเปลี่ยน";
+    void setEndWord(String w) { endWord = w == null ? "" : w.replaceAll("\\s+", ""); }
+    /** Where the end word starts in text (spaces ignored), or -1. */
+    static int endWordAt(String text, String word) {
+        if (text == null || word == null || word.isEmpty()) return -1;
+        StringBuilder sq = new StringBuilder();
+        java.util.ArrayList<Integer> pos = new java.util.ArrayList<>();
+        for (int i = 0; i < text.length(); i++) { char c = text.charAt(i); if (!Character.isWhitespace(c)) { sq.append(c); pos.add(i); } }
+        int k = sq.indexOf(word);
+        return k < 0 ? -1 : pos.get(k);
+    }
+    /** Push-to-talk or the end word: ask the recognizer to finish the phrase now and send it. */
+    private void finishNow() {
+        if (sendAsap) return;
+        sendAsap = true;
+        main.removeCallbacks(sendAsapTimeout);
+        main.postDelayed(sendAsapTimeout, 2500);
+        try { if (listening && rec != null) rec.stopListening(); else sendAsapTimeout.run(); } catch (Exception e) { sendAsapTimeout.run(); }
+    }
+
+    /** What the recognizer has heard of the phrase now being spoken (not yet in held). */
+    private String curPartial = "";
+    /** Push-to-talk: the Live button was tapped to send now; the recognizer is finishing the current phrase. */
+    private boolean sendAsap;
+    private final Runnable sendAsapTimeout = () -> {
+        if (!sendAsap) return;
+        // The recognizer gave no final result in time: send what it had shown so far.
+        if (!curPartial.isEmpty()) { if (held.length() > 0) held.append(' '); held.append(curPartial); }
+        curPartial = "";
+        flush(true);
+    };
+
+    /**
+     * Push-to-talk (the Live button tapped while listening): send what was said now, without waiting for silence.
+     * SpeechRecognizer.stopListening() makes the recognizer treat the speech so far as finished and deliver it in
+     * onResults. Returns false when nothing has been heard yet. Call on the main thread.
+     */
+    boolean sendNow() {
+        if (!on || thinking || speaking > 0) return false;
+        if (listening && (held.length() > 0 || !curPartial.isEmpty() || System.currentTimeMillis() - lastSoundAt < 1500)) {
+            finishNow();
+            return true;
+        }
+        if (held.length() > 0) { flush(true); return true; }
+        return false;
+    }
+
+    private void onQuiet() { flush(false); }
+
+    private void flush(boolean force) {
         quietArmed = false;
+        if (force) { sendAsap = false; main.removeCallbacks(sendAsapTimeout); main.removeCallbacks(quietDone); }
         if (!on) return;
         // Silence means the room's sound level has stayed at the room's own noise for QUIET_MS. The recognizer's
         // events are not used for this: room noise makes it report text, which would keep the phrase open forever.
         long since = System.currentTimeMillis() - lastSoundAt;
-        if (since < QUIET_MS) { restartQuietIn(QUIET_MS - since); return; }
+        if (!force && since < QUIET_MS) { restartQuietIn(QUIET_MS - since); return; }
         if (held.length() > 0) {
             String text = held.toString();
             held.setLength(0);
             main.removeCallbacks(listenTask);
             cancelRec();
+            int e = endWordAt(text, endWord);
+            if (e >= 0) text = text.substring(0, e).trim(); // the end word only marks the end: it is not sent
+            if (text.isEmpty()) { ev.partial(""); relisten(100); return; } // only the end word was said
             if (replyMuted) { ev.heard(text); listen(); return; } // silent replies: keep the microphone open
             ev.heard(text);
             if (echo) { pendingSay = text; speakPending(); return; } // round 1: say back exactly what was heard
@@ -135,6 +193,7 @@ final class LiveVoice implements RecognitionListener, TextToSpeech.OnInitListene
             return;
         }
         if (pendingSay != null) speakPending();
+        else if (force) relisten(100); // push-to-talk with nothing recognized: listen again
     }
 
     private void speakPending() {
@@ -277,6 +336,8 @@ final class LiveVoice implements RecognitionListener, TextToSpeech.OnInitListene
         on = false;
         main.removeCallbacksAndMessages(null);
         held.setLength(0);
+        curPartial = "";
+        sendAsap = false;
         pendingSay = null;
         quietArmed = false;
         listening = false;
@@ -412,10 +473,13 @@ final class LiveVoice implements RecognitionListener, TextToSpeech.OnInitListene
         errorsInRow = 0;
         ArrayList<String> list = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
         String text = list == null || list.isEmpty() ? "" : list.get(0).trim();
+        curPartial = "";
+        if (sendAsap) { if (!text.isEmpty()) { if (held.length() > 0) held.append(' '); held.append(text); } flush(true); return; }
         if (text.isEmpty()) { armIfIdle(); relisten(200); return; }
         if (held.length() > 0) held.append(' ');
         held.append(text);
         ev.partial(held.toString());
+        if (endWordAt(held.toString(), endWord) >= 0) { flush(true); return; } // "ทราบแล้วเปลี่ยน": finished
         restartQuiet(); // the person may go on: answer only after QUIET_MS of silence
         if (!thinking) listen();
     }
@@ -424,6 +488,8 @@ final class LiveVoice implements RecognitionListener, TextToSpeech.OnInitListene
     public void onPartialResults(Bundle partial) {
         ArrayList<String> list = partial.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
         if (list != null && !list.isEmpty() && !list.get(0).trim().isEmpty()) {
+            curPartial = list.get(0).trim();
+            if (endWordAt(curPartial, endWord) >= 0) finishNow(); // the end word: do not wait for silence
             ev.partial((held.length() > 0 ? held + " " : "") + list.get(0).trim());
         }
     }
@@ -433,6 +499,7 @@ final class LiveVoice implements RecognitionListener, TextToSpeech.OnInitListene
         listening = false;
         if (!on) return;
         if (speaking > 0) return; // listening was cancelled on purpose so the app can speak
+        if (sendAsap) { sendAsapTimeout.run(); return; } // push-to-talk: send what was heard so far
         armIfIdle();
         switch (error) {
             case SpeechRecognizer.ERROR_NO_MATCH:

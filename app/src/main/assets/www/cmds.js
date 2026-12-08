@@ -154,7 +154,19 @@
     return "อากาศแปรปรวน";
   }
 
-  const api = { parse, similar, findTodo, weekKey, weatherWords, weather, dayLabel, wantsWeb, webQuery, calendar };
+  /**
+   * The end word ("ทราบแล้วเปลี่ยน"): marks that the person has finished speaking. Spaces are ignored when matching.
+   * Returns the text before it (the word is dropped) and whether it was found. The phone does the same in LiveVoice.
+   */
+  function endWord(text, word) {
+    const t = String(text || ""), w = String(word || "").replace(/\s+/g, "");
+    if (!w) return { found: false, text: t };
+    const pos = []; let sq = "";
+    for (let i = 0; i < t.length; i++) if (!/\s/.test(t[i])) { sq += t[i]; pos.push(i); }
+    const k = sq.indexOf(w);
+    return k < 0 ? { found: false, text: t } : { found: true, text: t.slice(0, pos[k]).trim() };
+  }
+  const api = { parse, similar, findTodo, weekKey, weatherWords, weather, dayLabel, wantsWeb, webQuery, calendar, endWord };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.NCmds = api;
 })(typeof window !== "undefined" ? window : globalThis);

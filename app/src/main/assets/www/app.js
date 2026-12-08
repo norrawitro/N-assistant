@@ -201,7 +201,7 @@
   function setLive(on, state, message) {
     const sw = $("liveSwitch");
     sw.setAttribute("aria-checked", String(on)); sw.dataset.state = on ? state : "off";
-    $("liveSub").textContent = !on ? "แตะเพื่อเปิด" : state === "speaking" ? "กำลังพูด" : state === "thinking" ? "กำลังคิด" : "กำลังฟัง";
+    $("liveSub").textContent = !on ? "แตะเพื่อเปิด" : state === "speaking" ? "กำลังพูด" : state === "thinking" ? "กำลังคิด" : pttOn() ? "แตะ = ส่ง · กดค้าง = ปิด" : "กำลังฟัง";
     if (on && state === "thinking") message = thinkingText();
     if (on && state === "listening" && liveJob) message = listeningWhileThinking();
     if (message) $("liveStatus").textContent = message;
@@ -209,11 +209,32 @@
     if (!on || state !== "listening") { $("livePartial").textContent = ""; $("liveSwitch").classList.remove("hearing"); }
     if (!on) $("micInfo").textContent = "";
   }
+  // Push-to-talk (Settings, on by default): the first tap opens Live, a tap while listening sends what was said at
+  // once (no waiting for the pause), and a long press turns Live off. Without it a tap turns Live off as before.
+  function pttOn() { return settings().livePtt !== false && !!(A && A.liveSendNow); }
+  function liveOff() { A.liveStop(); setLive(false, "off", "ปิด Live แล้ว"); }
+  const LONG_PRESS_MS = 600;
+  let pressTimer = null, longPressed = false;
+  $("liveSwitch").addEventListener("pointerdown", () => {
+    longPressed = false; clearTimeout(pressTimer);
+    if (!A || !A.liveStop || $("liveSwitch").getAttribute("aria-checked") !== "true") return;
+    pressTimer = setTimeout(() => { longPressed = true; if (navigator.vibrate) navigator.vibrate(40); liveOff(); }, LONG_PRESS_MS);
+  });
+  for (const ev of ["pointerup", "pointercancel", "pointerleave"]) $("liveSwitch").addEventListener(ev, () => clearTimeout(pressTimer));
+  $("liveSwitch").addEventListener("contextmenu", e => e.preventDefault()); // a long press must not open a menu
   $("liveSwitch").addEventListener("click", () => {
+    if (longPressed) { longPressed = false; return; } // the long press already turned Live off
     if (!A || !A.liveStart) { $("liveStatus").textContent = "Live ใช้ได้ในแอปบนมือถือเท่านั้น"; return; }
-    // Barge-in: a tap while Live is talking only stops the voice and listens; a tap otherwise turns Live off.
-    if ($("liveSwitch").getAttribute("aria-checked") === "true" && $("liveSwitch").dataset.state === "speaking" && A.liveInterrupt) { A.liveInterrupt(); return; }
-    if ($("liveSwitch").getAttribute("aria-checked") === "true") { A.liveStop(); setLive(false, "off", "ปิด Live แล้ว"); }
+    const on = $("liveSwitch").getAttribute("aria-checked") === "true", state = $("liveSwitch").dataset.state;
+    // Barge-in: a tap while Live is talking only stops the voice and listens.
+    if (on && state === "speaking" && A.liveInterrupt) { A.liveInterrupt(); return; }
+    if (on && pttOn()) {
+      if (state !== "listening") { $("liveStatus").textContent = "กำลังทำงานอยู่ · กดค้างเพื่อปิด Live"; return; }
+      if (A.liveSendNow()) { $("liveStatus").textContent = "ส่งคำพูดแล้ว…"; if (navigator.vibrate) navigator.vibrate(20); }
+      else $("liveStatus").textContent = "ยังไม่ได้ยินคำพูด พูดแล้วแตะอีกครั้งเพื่อส่ง · กดค้างเพื่อปิด Live";
+      return;
+    }
+    if (on) liveOff();
     else { if (readPlaying) setReadUi(false, "หยุดอ่าน (เปิด Live)"); setLive(true, "listening", "กำลังเปิดไมโครโฟน…"); A.liveStart(); }
   });
   handlers.live = p => {
@@ -259,7 +280,12 @@
   function tryWebSource() {
     const w = webWait; if (!w) return;
     clearTimeout(w.timer);
-    if (w.idx >= w.list.length) { webWait = null; askLiveAI(w.q); return; } // no source had it: the AI answers alone
+    if (w.idx >= w.list.length) { // no source had it: the AI answers alone (after its current answer, if busy)
+      webWait = null;
+      if (liveJob) { liveQueue.push(w.q); liveReply("ไม่พบในเว็บ จะส่งให้เอไอต่อจากคำตอบแรกครับ", "bot"); renderConvo(); }
+      else askLiveAI(w.q);
+      return;
+    }
     const query = (window.NKb ? NKb.cleanQuery(w.q) : "") || w.q;
     w.timer = setTimeout(() => { if (webWait === w) { w.idx++; tryWebSource(); } }, 10000);
     A.webSearch(w.id, query, w.list[w.idx].url);
@@ -294,6 +320,9 @@
   handlers.livePartial = t => { $("livePartial").textContent = t || ""; };
   handlers.liveHeard = t => {
     $("livePartial").textContent = "";
+    // The phone drops the end word ("ทราบแล้วเปลี่ยน"); this also covers older builds and typed text.
+    if (window.NCmds) { const e = NCmds.endWord(t, settings().endWord == null ? "ทราบแล้วเปลี่ยน" : settings().endWord); if (e.found) t = e.text; }
+    if (!String(t || "").trim()) return;
     addConvo("me", t);
     if (liveMode === "ai") handleHeard(t);
     else if (liveMode === "translate" && hooks.translate) hooks.translate(t);
@@ -965,7 +994,8 @@
     if (r) { applyBot(r); return; }
     // The internet is used only when the person asks for a search ("ค้นหา", "หาข้อมูล", "search" ...).
     const wantsWeb = !!(window.NCmds && NCmds.wantsWeb(t));
-    if (wantsWeb && !liveJob && A && A.wikiSearch) {
+    // A search word always goes to the web first, even while the AI is still busy with an earlier question.
+    if (wantsWeb && A && A.wikiSearch) {
       if (settings().offline) liveReply("โหมดออฟไลน์เปิดอยู่ จึงค้นในอินเทอร์เน็ตไม่ได้ จะตอบจากในเครื่องแทนครับ", "bot");
       else { startWeb(NCmds.webQuery(t)); return; }
     }

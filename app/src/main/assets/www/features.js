@@ -531,6 +531,18 @@ ${jLines || "(ไม่มี)"}
     lsSet("nassistant.drive", enable);
   }
   on("driveBtn", "click", () => setDrive(true));
+  // Refresh button (top bar): restarts the app's screen, Live and reading aloud when something misbehaves.
+  // Nothing is deleted: to-dos, notes, settings, the conversation and the knowledge base are kept on the phone and
+  // load again. Only a form being typed and not saved yet is lost, so the question says so.
+  on("refreshBtn", "click", () => {
+    if (!confirm("เริ่มระบบแอปใหม่?\nLive และเสียงอ่านจะหยุด แล้วแอปจะเปิดใหม่\nข้อมูลทั้งหมด (งาน บันทึก การตั้งค่า ประวัติสนทนา คลังความรู้) ยังอยู่ครบ ไม่ถูกลบ\nเฉพาะช่องที่กำลังพิมพ์และยังไม่ได้กดบันทึกจะหายไป")) return;
+    try { localStorage.setItem("nassistant.restartedAt", String(Date.now())); } catch {}
+    if (A && A.restartApp) A.restartApp(); else location.reload();
+  });
+  try {
+    const at = +localStorage.getItem("nassistant.restartedAt") || 0;
+    if (at && Date.now() - at < 60000) { localStorage.removeItem("nassistant.restartedAt"); setTimeout(() => { if (N.addConvo) N.addConvo("note", "เริ่มระบบแอปใหม่แล้ว ข้อมูลอยู่ครบ"); }, 500); }
+  } catch {}
   on("driveExit", "click", () => setDrive(false));
   hooks.convoExtra.push((li, m) => {
     if (document.body.classList.contains("drive") && (m.who === "app" || m.who === "bot")) $("driveLast").textContent = m.text;
@@ -563,6 +575,7 @@ ${jLines || "(ไม่มี)"}
     const s = S();
     if (!A) return;
     if (A.liveSetSilence) A.liveSetSilence(+s.quietMs || 2000, +s.marginDb || 4);
+    if (A.liveSetEndWord) A.liveSetEndWord(s.endWord == null ? "ทราบแล้วเปลี่ยน" : s.endWord);
     if (A.liveSetOffline) A.liveSetOffline(!!s.offline || !!s.offlineSpeech);
     if (A.liveSetVoice) A.liveSetVoice(s.voiceName || "");
     if (btConnected && s.btAuto) useBtMic("ตั้งไว้ล่วงหน้า");
@@ -747,7 +760,7 @@ ${jLines || "(ไม่มี)"}
     const liveCards = {}; for (const k of Object.keys(CARDS)) { const el = $("lc_" + k); if (el) liveCards[k] = el.checked; }
     return {
       taskAi, liveCards, stream: chk("sStream"), memDays: +val("sMemDays") || 0, offline: chk("sOffline"), offlineSpeech: chk("sOfflineSpeech"),
-      weatherPlace: (val("sWeatherPlace") || "").trim(), morningRead: chk("sMorningRead"), morningCal: chk("sMorningCal"),
+      weatherPlace: (val("sWeatherPlace") || "").trim(), morningRead: chk("sMorningRead"), morningCal: chk("sMorningCal"), livePtt: chk("sLivePtt"), endWord: (val("sEndWord") || "").trim(),
       quietMs: +val("sQuiet") || 2000, marginDb: +val("sMargin") || 4,
       botRate: +val("sBotRate") || 0, botPitch: +val("sBotPitch") || 1, aiRate: +val("sAiRate") || 0, aiPitch: +val("sAiPitch") || 1,
       btAuto: chk("sBtAuto"), headsetBtn: val("sHeadsetBtn") || "live", headsetLive: chk("sHeadsetLive"),
@@ -759,7 +772,7 @@ ${jLines || "(ไม่มี)"}
   hooks.hydrate.push(s => {
     renderTaskAi(); renderAiList(); renderSttProfiles();
     setC("sStream", s.stream !== false); setV("sMemDays", String(s.memDays || 0)); setC("sOffline", s.offline); setC("sOfflineSpeech", s.offlineSpeech);
-    setV("sWeatherPlace", s.weatherPlace || ""); setC("sMorningRead", s.morningRead); setC("sMorningCal", s.morningCal !== false);
+    setV("sWeatherPlace", s.weatherPlace || ""); setC("sMorningRead", s.morningRead); setC("sMorningCal", s.morningCal !== false); setC("sLivePtt", s.livePtt !== false); setV("sEndWord", s.endWord == null ? "ทราบแล้วเปลี่ยน" : s.endWord);
     setV("sQuiet", String(s.quietMs || 2000)); setV("sMargin", String(s.marginDb || 4));
     setV("sBotRate", String(s.botRate || 0)); setV("sBotPitch", String(s.botPitch || 1)); setV("sAiRate", String(s.aiRate || 0)); setV("sAiPitch", String(s.aiPitch || 1));
     setC("sBtAuto", s.btAuto); setV("sHeadsetBtn", s.headsetBtn || "live"); setC("sHeadsetLive", s.headsetLive);
@@ -1171,7 +1184,7 @@ ${jLines || "(ไม่มี)"}
   // reported as "feature #N". Numbers never change: new features are added at the end.
   // The test build also draws a red outline around what changed in the rounds the tester has not checked yet.
   // =====================================================================================
-  const NEW_ROUNDS = [1, 2]; // round 1 = the tester's 10 fixes (2026-12-07), round 2 = calendar, numbers, outline
+  const NEW_ROUNDS = [1, 2, 3]; // round 1 = the tester's 10 fixes (2026-12-07), round 2 = calendar, numbers, outline, round 3 = push-to-talk, search while busy
   const FEATURES = [
     { n: 1, name: "Live คุยด้วยเสียง", tab: "live", sel: "#liveSwitch", inside: true },
     { n: 2, name: "วิธีตอบ: บอท + AI / พูดซ้ำ", tab: "live", sel: "#modeAi" },
@@ -1222,6 +1235,10 @@ ${jLines || "(ไม่มี)"}
     { n: 47, name: "เมนูแยกหมวด (ตั้งค่า คลังความรู้)", tab: "settings", sel: "#settingsMenu", r: 1, noBox: true },
     { n: 48, name: "เลขฟีเจอร์และรายการฟีเจอร์ทั้งหมด", tab: "settings", sec: "features", r: 2 },
     { n: 49, name: "กรอบแดงรอบส่วนที่ปรับปรุงใหม่", tab: "settings", sel: "#featOutlineRow", r: 2 },
+    { n: 50, name: "ปุ่ม Live แบบ PTT: แตะส่งคำพูดทันที กดค้างปิด Live", tab: "live", sel: "#liveSwitch", inside: true, r: 3 },
+    { n: 51, name: "ตั้งค่าปุ่ม Live แบบ PTT", tab: "settings", sel: "#sLivePttRow", r: 3 },
+    { n: 52, name: "ปุ่มรีเฟรช: เริ่มระบบแอปใหม่ ข้อมูลไม่หาย", tab: "live", sel: "#refreshBtn", inside: true, r: 3 },
+    { n: 53, name: "คำบอกว่าพูดจบ \"ทราบแล้วเปลี่ยน\" ส่งคำพูดทันที", tab: "settings", sel: "#sEndWordRow", r: 3 },
   ];
   const FEAT_KEY = "nassistant.feat";
   const featPrefs = () => Object.assign({ num: true, outline: true }, lsGet(FEAT_KEY, {}));

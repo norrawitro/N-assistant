@@ -1097,3 +1097,28 @@ Request: the owner listed 3 items ("เริ่มทำเลย"). Also fixed
   - feature numbers, the outline toggle, and jumping to feature #15.
 - **Found by e2e and fixed:** the #1 and #4 badges each took a row of their own and made the Live screen taller than the display, which broke the home page snapping. They now sit inside the Live button and the AI picker.
 - **Not tested:** a real phone.
+
+## 2026-12-08: round 3: push-to-talk Live button, web search while the AI is busy, CI emulator test fixed
+
+Request: the owner asked to finish the app (CI e2e still had 3 failing checks) and to make the Live button work like push-to-talk: first tap opens Live, a tap after speaking sends what was said, a long press turns Live off. Later in the same round: a refresh button that restarts the app without losing data, and the end word "ทราบแล้วเปลี่ยน".
+
+### What was built
+- **Push-to-talk Live button (feature #50, setting #51 `sLivePtt`, on by default):**
+  - First tap: Live opens and listens, as before.
+  - Tap while listening: sends what was said at once, without waiting for the pause. Native `LiveVoice.sendNow()` calls `SpeechRecognizer.stopListening()`, which (Android docs) makes the recognizer treat the speech so far as finished and deliver it in `onResults`. If no result comes within 2.5 s, the last partial text is sent.
+  - Tap with nothing heard yet: Live stays on and says "ยังไม่ได้ยินคำพูด…".
+  - Tap while Live is speaking: stops the voice and listens (barge-in, unchanged).
+  - Long press (600 ms): turns Live off, with a short vibration.
+  - The button shows "แตะ = ส่ง · กดค้าง = ปิด" while listening. With the setting off, a tap turns Live off as before.
+  - New bridge method `Android.liveSendNow()`.
+- **End word "ทราบแล้วเปลี่ยน" (feature #53, setting `sEndWord`):** the owner found that room noise keeps the silence check from knowing when they have finished. Saying the end word (like a radio "over") sends what came before it at once; the word itself is not sent. Spaces are ignored when matching ("ทราบแล้ว เปลี่ยน" counts). Native `LiveVoice` watches partial results and, on the word, finishes the phrase with `stopListening()`; the page (`NCmds.endWord`) also drops it. Empty setting turns it off.
+- **Refresh button (feature #52, top bar ⟳):** asks first, then stops Live and reading aloud and restarts the screen (`Activity.recreate()`, new bridge method `Android.restartApp()`). Nothing is deleted: the page's storage, settings, keys, reminders and pending AI answers stay and load again. Only a form being typed and not saved is lost (the question says so). A note "เริ่มระบบแอปใหม่แล้ว ข้อมูลอยู่ครบ" goes into the conversation afterwards.
+- **Bug fixed: "ค้นหา…" while the AI was still answering went to the AI queue and skipped the web** (`wantsWeb && !liveJob`). Now the web always goes first; if no site has the answer and the AI is still busy, the question waits for the AI's current answer.
+
+### CI emulator test (3 failures in run 91), causes and fixes
+- **run-as on the release build:** `run-as` works only for debuggable apps. The CI emulator image is `google_apis` (userdebug), where `adb root` works, so the test switches adbd to root at the start (before forwarding ports, since it restarts adbd) and reads the file from `/data/data/…` when run-as is refused.
+- **"asked the AI before searching the web":** a real app bug (above), seen on CI because its slower emulator was still busy with the previous answer.
+- **Home snap on a small screen:** on a small screen the Live screen is taller than the display and scrolls freely by design, so the test scrolled inside it and nothing snapped. The test now starts from the end of the Live screen, waits up to 6 s for the snap, and also checks that the page stays put inside the tall Live screen.
+
+### Checks
+- Unit tests: 31/31.

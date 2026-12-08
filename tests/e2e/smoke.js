@@ -64,7 +64,11 @@ const results = [];
 async function check(name, fn) {
   const t0 = Date.now();
   try { await fn(); results.push({ name, ok: true, ms: Date.now() - t0 }); console.log("PASS", name); }
-  catch (e) { results.push({ name, ok: false, err: e.message }); console.log("FAIL", name, "-", e.message); }
+  catch (e) {
+    results.push({ name, ok: false, err: e.message }); console.log("FAIL", name, "-", e.message);
+    // When the page stops answering, say what is on the screen (a dialog or another app in front, for example).
+    if (/^timeout/.test(e.message)) { try { console.log("    on screen:", adb("shell", "dumpsys", "window").split(/\r?\n/).filter(l => /mCurrentFocus|mFocusedApp/.test(l)).map(l => l.trim()).join(" | ")); } catch {} }
+  }
 }
 const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
 
@@ -74,6 +78,12 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
   process.on("exit", () => mock.kill());
   await sleep(500);
 
+  // A release-signed APK is not debuggable, so "run-as" cannot read its files. Emulator images without the Play
+  // Store (google_apis) are userdebug builds where adbd can run as root; do it now, before any port is forwarded,
+  // because switching restarts adbd.
+  let rooted = false;
+  try { const out = adb("root"); adb("wait-for-device"); await sleep(1500); rooted = !/cannot|production/i.test(out) && adb("shell", "id", "-u") === "0"; } catch {}
+  console.log("adb as root:", rooted, "· screen", adb("shell", "wm", "size").replace(/\s+/g, " "), adb("shell", "wm", "density").replace(/\s+/g, " "));
   if (APK) { console.log("installing", APK); adb("install", "-r", "-t", APK); }
   try { adb("shell", "pm", "clear", PKG); } catch {}
   for (const p of ["android.permission.POST_NOTIFICATIONS", "android.permission.RECORD_AUDIO", "android.permission.READ_CALENDAR"]) { try { adb("shell", "pm", "grant", PKG, p); } catch {} }
@@ -201,7 +211,9 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
 
   await check("notification reply request is prepared", async () => {
     await sleep(2000);
-    const prefs = adb("shell", "run-as", PKG, "cat", "shared_prefs/ai.xml");
+    let prefs;
+    try { prefs = adb("shell", "run-as", PKG, "cat", "shared_prefs/ai.xml"); }
+    catch (e) { if (!rooted) throw e; prefs = adb("shell", "cat", "/data/data/" + PKG + "/shared_prefs/ai.xml"); } // release build
     assert(prefs.includes("replyTemplate") && prefs.includes("__N_REPLY__"), "no template");
   });
 
@@ -277,12 +289,20 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
     await sleep(300);
     const r = await evaluate(`({ snap: document.documentElement.classList.contains("snap-live"), h: document.getElementById("convoCard").getBoundingClientRect().height, vh: innerHeight })`);
     assert(r.snap && Math.abs(r.h - (r.vh - 24)) < 30, JSON.stringify(r));
-    // Stopped part-way down: it settles on the next screen (the reading card at the top of the display).
-    await evaluate(`window.scrollTo(0, 0); true`); await sleep(800);
-    await evaluate(`window.scrollTo(0, Math.round(innerHeight * 0.4)); true`);
-    await sleep(1500);
-    const top = await evaluate(`Math.round(document.querySelector("#p-live .readcard").getBoundingClientRect().top)`);
+    // Stopped part-way down: it settles on the next screen (the reading card at the top of the display). On a small
+    // screen the Live screen is taller than the display and scrolls freely to its end, so start from there.
+    const g = await evaluate(`(() => { const hero = document.querySelector("#p-live .live-hero"); const end = hero.getBoundingClientRect().bottom + scrollY + 8; return { start: Math.max(0, Math.round(end - innerHeight)), read: Math.round(document.querySelector("#p-live .readcard").getBoundingClientRect().top + scrollY - 4), vh: innerHeight }; })()`);
+    console.log("    home page:", JSON.stringify(g));
+    await evaluate(`window.scrollTo(0, ${g.start}); true`); await sleep(1200);
+    await evaluate(`window.scrollTo(0, ${g.start + Math.round((g.read - g.start) * 0.4)}); true`);
+    let top;
+    await until(async () => { top = await evaluate(`Math.round(document.querySelector("#p-live .readcard").getBoundingClientRect().top)`); return Math.abs(top) <= 8; }, 6000).catch(() => {});
     assert(Math.abs(top) <= 8, "reading card top at " + top);
+    // Inside a Live screen taller than the display, the page stays where it was left (free scrolling).
+    if (g.start > 40) {
+      await evaluate(`window.scrollTo(0, ${Math.round(g.start / 2)}); true`); await sleep(1500);
+      assert(Math.abs((await evaluate(`Math.round(scrollY)`)) - Math.round(g.start / 2)) <= 4, "did not stay inside the tall Live screen");
+    }
     await evaluate(`window.scrollTo(0, 0); true`);
     await evaluate(`NApp.showTab("settings"); true`);
     assert(!(await evaluate(`document.documentElement.classList.contains("snap-live")`)), "snapping outside the home page");
@@ -379,6 +399,66 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
     await evaluate(`document.getElementById("featNum").click(); document.querySelector('#featList [data-feat="15"]').click(); true`);
     await sleep(300);
     assert(await evaluate(`!document.getElementById("p-calendar").hidden && document.querySelectorAll(".is-new").length > 0`), "feature #15 did not open the calendar");
+  });
+
+  // ---------- round 3 (2026-12-08): push-to-talk Live button, web search while the AI is busy ----------
+  await check("R3-1. Live button push-to-talk: tap sends, long press turns Live off", async () => {
+    await evaluate(`NApp.showTab("live"); NApp.setLiveMode("ai"); window.__native("live", { on: true, state: "listening", message: "" }); true`);
+    assert(/ส่ง/.test(await evaluate(`document.getElementById("liveSub").textContent`)), "no push-to-talk hint on the button");
+    await evaluate(`document.getElementById("liveSwitch").click(); true`); // nothing heard (no microphone here): stays on
+    const r = await evaluate(`({ on: document.getElementById("liveSwitch").getAttribute("aria-checked"), status: document.getElementById("liveStatus").textContent })`);
+    assert(r.on === "true" && /ยังไม่ได้ยิน|ส่งคำพูด/.test(r.status), JSON.stringify(r));
+    await evaluate(`document.getElementById("liveSwitch").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); true`);
+    await sleep(900);
+    await evaluate(`const s = document.getElementById("liveSwitch"); s.dispatchEvent(new PointerEvent("pointerup", { bubbles: true })); s.click(); true`);
+    assert((await evaluate(`document.getElementById("liveSwitch").getAttribute("aria-checked")`)) === "false", "long press did not turn Live off (or the tap after it turned it on)");
+    // Without push-to-talk (Settings) a tap turns Live off, as before.
+    await evaluate(`NApp.openSection("settings", "voice"); document.getElementById("sLivePtt").checked = false; document.getElementById("sSaveBtn").click(); NApp.showTab("live"); window.__native("live", { on: true, state: "listening", message: "" }); document.getElementById("liveSwitch").click(); true`);
+    assert((await evaluate(`document.getElementById("liveSwitch").getAttribute("aria-checked")`)) === "false", "tap did not turn Live off with push-to-talk off");
+    await evaluate(`NApp.openSection("settings", "voice"); document.getElementById("sLivePtt").checked = true; document.getElementById("sSaveBtn").click(); NApp.showTab("live"); true`);
+    assert((await evaluate(`NApp.settings().livePtt`)) === true, "setting not saved");
+  });
+
+  await check("R3-2. a search word goes to the web even while the AI is still answering", async () => {
+    await evaluate(`NApp.showTab("live"); NApp.setLiveMode("ai"); true`);
+    await sleep(6000); // earlier answers finish first
+    const chats = () => requests().filter(r => r.path === "/api/chat").length;
+    const before = chats();
+    await type("ช่วยวางแผนการออกกำลังกายสัปดาห์นี้หน่อย");
+    await until(() => chats() > before, 8000);
+    await type("ค้นหาประวัติวัดอรุณ"); // the AI is still streaming its answer (about 4 seconds)
+    await sleep(1500);
+    const after = `(() => { const c = JSON.parse(localStorage.getItem("nLiveConvo") || "[]"); const i = c.map(m => m.text).lastIndexOf("ค้นหาประวัติวัดอรุณ"); return c.slice(i + 1); })()`;
+    // Before the fix the app answered "รับทราบครับ จะส่งให้เอไอต่อจากคำตอบแรก" and skipped the web.
+    assert(!(await evaluate(after)).some(m => /^รับทราบครับ จะส่งให้เอไอ/.test(m.text)), "the search went to the AI queue instead of the web");
+    assert(chats() === before + 1, "asked the AI before searching the web");
+    // The web answers, or (no site had it) the AI is asked afterwards.
+    const ans = await until(`(${after}).find(m => m.who === "bot" && /วิกิพีเดีย|เว็บ/.test((m.src || "") + m.text)) || ((${after}).some(m => m.who === "app") && "ai")`, 40000);
+    console.log("    search while busy answered by:", typeof ans === "string" ? ans : (ans.src || "") + " " + ans.text.slice(0, 60));
+  });
+
+  await check("R3-4. end word ทราบแล้วเปลี่ยน: what comes before it is used, the word is not", async () => {
+    await evaluate(`NApp.showTab("live"); NApp.setLiveMode("ai"); window.__native("liveHeard", "เพิ่มงานซื้อไข่ ทราบแล้ว เปลี่ยน"); true`);
+    await until(`(NApp.docs().todos || {list:[]}).list.some(t => t.text === "ซื้อไข่")`);
+    assert(!(await evaluate(`JSON.parse(localStorage.getItem("nLiveConvo") || "[]").some(m => /เปลี่ยน/.test(m.text) && m.who === "me")`)), "the end word went into the conversation");
+    assert((await evaluate(`document.getElementById("sEndWord").value`)) === "ทราบแล้วเปลี่ยน", "end word setting missing");
+  });
+
+  await check("R3-3. refresh button restarts the app and keeps all data", async () => {
+    await evaluate(`NApp.showTab("live"); true`);
+    await type("เพิ่มงานทดสอบรีเฟรช");
+    await until(`(NApp.docs().todos || {list:[]}).list.some(t => t.text === "ทดสอบรีเฟรช")`);
+    const before = await evaluate(`({ keys: Object.keys(localStorage).length, todos: NApp.docs().todos.list.length, convo: JSON.parse(localStorage.getItem("nLiveConvo") || "[]").length, model: NApp.settings().localModel })`);
+    await evaluate(`window.__e2eMark = 1; true`); // gone once the page has really restarted
+    await evaluate(`window.confirm = () => true; setTimeout(() => document.getElementById("refreshBtn").click(), 200); true`);
+    await sleep(5000);
+    try { ws.close(); } catch {}
+    await connect();
+    await until("!!window.NApp && document.readyState === 'complete'", 60000);
+    assert(!(await evaluate(`window.__e2eMark === 1`)), "the page was not restarted");
+    const after = await until(`(() => { const c = JSON.parse(localStorage.getItem("nLiveConvo") || "[]"); return c.some(m => /เริ่มระบบแอปใหม่แล้ว/.test(m.text)) && { keys: Object.keys(localStorage).length, todos: NApp.docs().todos.list.length, convo: c.length, model: NApp.settings().localModel, has: NApp.docs().todos.list.some(t => t.text === "ทดสอบรีเฟรช") }; })()`, 15000);
+    console.log("    before", JSON.stringify(before), "after", JSON.stringify(after));
+    assert(after.has && after.todos === before.todos && after.model === before.model && after.convo >= before.convo && after.keys >= before.keys, "data changed");
   });
 
   await check("delete everything", async () => {

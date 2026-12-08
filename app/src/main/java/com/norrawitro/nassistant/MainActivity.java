@@ -492,6 +492,7 @@ public class MainActivity extends Activity {
     /** Whether the recognizer's start tone is heard (Settings). Off by default. */
     private boolean liveToneOn = false;
     private long quietMs = 2000;
+    private String endWord = "ทราบแล้วเปลี่ยน";
     private float marginDb = 4f;
     private boolean preferOffline;
     private String voiceName = "";
@@ -518,6 +519,7 @@ public class MainActivity extends Activity {
         live.setRate(liveRateValue);
         live.setTone(liveToneOn);
         live.setSilence(quietMs, marginDb);
+        live.setEndWord(endWord);
         live.setPreferOffline(preferOffline);
         live.setVoice(voiceName);
         live.setReplyMuted(liveMuted);
@@ -1246,6 +1248,21 @@ public class MainActivity extends Activity {
             main.post(() -> { if (live != null) live.stopReading(); });
         }
 
+        /**
+         * The refresh button: restarts the app's screen and its voice (Live, reading aloud) when something misbehaves.
+         * Only the running parts are restarted. Everything kept on the phone (the page's storage, settings, keys,
+         * reminders, the AI's pending answers) stays as it is, and the page loads again from it.
+         */
+        @JavascriptInterface
+        public void restartApp() {
+            main.post(() -> {
+                watchCopiesForLive(false);
+                if (live != null) live.stop();
+                ReadAloudService.stop(MainActivity.this);
+                recreate(); // onDestroy() and onCreate() run again with a new page; nothing is deleted
+            });
+        }
+
         @JavascriptInterface
         public void liveStop() {
             main.post(() -> { watchCopiesForLive(false); if (live != null) live.stop(); else emitLive("off", "", false); });
@@ -1370,6 +1387,13 @@ public class MainActivity extends Activity {
             main.post(() -> { if (live != null) live.setSilence(quietMs, marginDb); });
         }
 
+        /** The word that ends what the person says ("ทราบแล้วเปลี่ยน"); empty turns it off. */
+        @JavascriptInterface
+        public void liveSetEndWord(String word) {
+            endWord = word == null ? "" : word;
+            main.post(() -> { if (live != null) live.setEndWord(endWord); });
+        }
+
         @JavascriptInterface
         public void liveSetOffline(boolean on) {
             preferOffline = on;
@@ -1398,6 +1422,14 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public boolean liveSpeaking() { return live != null && live.isOn() && live.isSpeaking(); }
+
+        /** Push-to-talk: send what was said now (the Live button tapped again). false: nothing heard yet. */
+        @JavascriptInterface
+        public boolean liveSendNow() {
+            java.util.concurrent.FutureTask<Boolean> t = new java.util.concurrent.FutureTask<>(() -> live != null && live.sendNow());
+            main.post(t);
+            try { return t.get(2, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception e) { return false; }
+        }
 
         @JavascriptInterface
         public void liveInterrupt() { main.post(() -> { if (live != null) live.interrupt(); }); }
