@@ -21,7 +21,7 @@
   const LS_MD_KEY = "nassistant.mdchat.key";     // AES key for the Markdown-file channel; stays on this phone
   const LS_PENDING = "nassistant.pending";
   // Extension points used by features.js (todo list, journal, voice settings, data page…).
-  const hooks = { beforeBot: [], result: {}, settingsSave: [], hydrate: [], kbExtra: [], importDoc: null, convoExtra: [], sayStyle: null };
+  const hooks = { beforeBot: [], result: {}, settingsSave: [], hydrate: [], kbExtra: [], importDoc: null, convoExtra: [], sayStyle: null, imported: [] };
   // Keys and tokens: encrypted by the Android Keystore in the app; plain localStorage only in a desktop browser.
   const SECRET_KEYS = ["nassistant.apikey", "nassistant.apikey.other", "nassistant.mdchat.token", "nassistant.mdchat.key", "nassistant.aiProfiles"];
   const secureStore = () => !!(A && A.secretGet && A.secretPut);
@@ -1892,11 +1892,24 @@ ${contextText(date)}
   }));
   handlers.saved = r => { $("xStatus").textContent = r && r.message ? r.message : ""; };
   $("shareMd").addEventListener("click", () => { if (A) A.shareText("N-assistant บันทึกประจำวัน", buildExport("md")); });
-  $("importFile").addEventListener("change", async e => {
-    const f = e.target.files && e.target.files[0]; if (!f) return;
-    try {
-      const data = JSON.parse(await f.text());
-      if (!Array.isArray(data.days)) throw new Error();
+  // The data file the app keeps in Documents/N-assistant is the raw store ({settings, "day-…", todos: {list}, …}),
+  // not an export. Turn it into the export's shape; keys the export does not cover are copied when missing here.
+  function fromStore(raw) {
+    const list = (v, k = "list") => v && Array.isArray(v[k]) ? v[k] : undefined;
+    const out = { days: [], settings: raw.settings, reminders: list(raw.reminders), placeRules: list(raw.placeRules), kb: list(raw.kb, "files"),
+      memory: list(raw.memory), todos: list(raw.todos), journal: list(raw.journal), weekly: raw.weekly, extra: {} };
+    const known = new Set(["settings", "reminders", "placeRules", "kb", "memory", "todos", "journal", "weekly"]);
+    for (const [k, v] of Object.entries(raw)) {
+      if (/^day-\d{4}-\d{2}-\d{2}$/.test(k)) out.days.push({ ...v, date: k.slice(4) });
+      else if (!known.has(k)) out.extra[k] = v;
+    }
+    return out;
+  }
+  const isStore = d => d && typeof d === "object" && !Array.isArray(d) && !Array.isArray(d.days) && Object.keys(d).some(k => /^day-\d{4}-\d{2}-\d{2}$|^(settings|todos|journal|memory|kb|reminders)$/.test(k));
+  /** Merges a backup (an export, or the app's own data file) into this app. Returns how many days came in; throws when it is not one. */
+  function importData(data) {
+      if (isStore(data)) data = fromStore(data);
+      if (!data || !Array.isArray(data.days)) throw new Error("not a backup");
       let n = 0;
       for (const d of data.days) {
         if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(d.date)) continue;
@@ -1932,9 +1945,17 @@ ${contextText(date)}
         docs[k] = { list: [...cur, ...data[k].filter(x => x && x.id && x.text && !have.has(x.id))], updatedAt: Date.now() };
       }
       if (data.weekly && typeof data.weekly === "object") docs.weekly = { ...data.weekly, ...(docs.weekly || {}) };
-      lsSet(LS_DOCS, docs); hydrate(); renderHistory(); schedulePrepSync();
-      $("xStatus").textContent = `นำเข้าแล้ว ${n} วัน`;
-    } catch { $("xStatus").textContent = "ไฟล์นี้ไม่ใช่ไฟล์สำรองของ N-assistant"; }
+      for (const [k, v] of Object.entries(data.extra || {})) if (!(k in docs)) docs[k] = v;
+      lsSet(LS_DOCS, docs); hydrate(); renderHistory(); schedulePrepSync(); scheduleDataBackup();
+      return n;
+  }
+  $("importFile").addEventListener("change", async e => {
+    const f = e.target.files && e.target.files[0]; if (!f) return;
+    let msg;
+    try { msg = `นำเข้าแล้ว ${importData(JSON.parse(await f.text()))} วัน`; }
+    catch { msg = "ไฟล์นี้ไม่ใช่ไฟล์สำรองของ N-assistant"; }
+    $("xStatus").textContent = msg;
+    hooks.imported.forEach(h => { try { h(msg); } catch {} });
     e.target.value = "";
   });
 
@@ -2247,7 +2268,7 @@ ${contextText(date)}
     addConvo, liveReply, liveOn, setLive, showTab, setLiveMode, askLiveAI, startReading, renderConvo,
     buildJob, startJob, aiChoices, choiceLabel, currentChoice, choiceSettings, cleanText, parseJsonLoose, isPending, setPending, clearPending,
     kbFiles, kbAll, addKbFile, memList, saveMem, pruneMem, reminders, remindersOn, reminderWhen, nextAt, today, getDay, allDays, recentNotes, contextText,
-    localGet, profiles, hydrate, buildExport, CHAT_SCHEMA, chatPrompt, lastAsked: () => lastAsked,
+    localGet, profiles, hydrate, buildExport, importData, CHAT_SCHEMA, chatPrompt, lastAsked: () => lastAsked,
     repliesMuted, setRepliesMuted, handleHeard, saveProfiles, renderProfiles, saveKb, renderKb, kbOpenEditor, useChoice,
     showProviderBox, renderAiPick, liveMode: () => liveMode, aiName: () => aiName(),
   };

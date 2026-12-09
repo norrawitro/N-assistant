@@ -1145,3 +1145,27 @@ Request: the owner asked to write down the mistakes that reached the phone, so t
   - The phone said "package conflicts with an existing package" for 1.0.93. All CI test APKs share the release key and the package name, so the phone probably has a test app signed with another key. Waiting for the installed version.
   - The data copy `Documents/N-assistant/ข้อมูล N-assistant.json` is saved with MIME text/markdown. Android names it `…json.md`, so the lookup never finds it and every save makes a new "(N)" file (45 on the emulator). The copy is also never read back after a reinstall. Until this is fixed, the data lives only inside the app.
 - CI run 94 e2e had failed at the emulator download ("Premature EOF"). After a rerun it passed 38/38.
+
+## 2026-12-09: round 4, the data copy on the phone
+
+Request: the owner asked whether what they write is kept on the phone or only in the app, then said to go on ("ทำงานต่อเลย").
+
+**What was wrong (found on the emulator, 45 files):**
+- `writeTextFile` saved every file as `text/markdown`. Android gives a file the extension of its type, so `ข้อมูล N-assistant.json` became `ข้อมูล N-assistant.json.md`. The lookup by name never found it again, so every save made a new `(N)` copy, and `readDataFile` never found anything to restore.
+- Checked on the emulator: after `pm clear` the file's `owner_package_name` becomes NULL, and the app can no longer see or write it. Android's guidance is the same for a reinstall ([Scope Storage Myths](https://medium.com/androiddevelopers/scope-storage-myths-ca6a97d7ff37)): documents an app made before it was uninstalled can only be opened again through the system file picker (ACTION_OPEN_DOCUMENT). So an automatic restore after a reinstall is not possible; the owner has to choose the file once.
+
+**Fix:**
+- The MIME type follows the extension (`.json` → `application/json`).
+- The app remembers its data file's address (content URI), so it finds the file again even when Android named it `ข้อมูล N-assistant (1).json`.
+- Old copies made by the bug that this install owns are deleted after each save. The file just written is always kept. A first version of this clean-up deleted the new `(1)` file after a data clear; the e2e caught it.
+- `readDataFile` uses the remembered address first, then the exact name, then the newest old misnamed copy.
+- First run has a new step 2, "เคยใช้แอปนี้มาก่อนไหม". Its button opens the file picker to choose the old data file; it is skipped when the app already has data. Feature #54, round 4 (red outline).
+- The JSON import also takes the app's own data file (the raw store), not only an export.
+
+**Checks:**
+- Unit tests: 32/32.
+- Emulator e2e: 41/41, after a cold boot. The first run timed out at the start because the emulator had been up for 1.5 days (load 20, system ANRs). Three new checks:
+  - R4-1: two saves leave one file, with the right name and the latest change.
+  - R4-2: after clearing the app's data, two saves give a file with the latest change, the number of files does not grow, and the app reads its own file.
+  - R4-3: after a clear with no file, first run shows the restore step, and importing the saved file brings the to-dos back.
+- **Not tested:** a real phone, and the system file picker itself (e2e calls the import directly).

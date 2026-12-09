@@ -657,6 +657,7 @@ ${jLines || "(ไม่มี)"}
   // =====================================================================================
   const STEPS = [
     { t: "ยินดีต้อนรับสู่ N-assistant", d: "ผู้ช่วยส่วนตัวที่คุยด้วยเสียงภาษาไทย ตั้งเตือน จดบันทึก วางแผนตอนเช้า และอ่านข้อความให้ฟัง ข้อมูลทั้งหมดเก็บในเครื่องนี้", b: "เริ่มตั้งค่า" },
+    { t: "เคยใช้แอปนี้มาก่อนไหม", d: "ถ้าเพิ่งติดตั้งแอปใหม่ ข้อมูลเดิมยังอยู่ในโทรศัพท์ ที่ไฟล์ \"ข้อมูล N-assistant.json\" ในโฟลเดอร์ Documents › N-assistant (หรือไฟล์ JSON ที่ส่งออกไว้) กดปุ่มด้านล่างแล้วเลือกไฟล์นั้น ถ้ามีหลายไฟล์ เช่น \"ข้อมูล N-assistant (1).json\" ให้เลือกไฟล์ที่วันที่ใหม่ที่สุด ถ้าไม่เคยใช้ กด \"ข้ามขั้นนี้\"", b: "เลือกไฟล์ข้อมูลเดิม", pick: true },
     { t: "การแจ้งเตือน", d: "ใช้สำหรับนาฬิกาปลุก การเตือนความจำ และบอกเมื่อ AI ตอบเสร็จตอนที่ไม่ได้เปิดแอป", b: "อนุญาตการแจ้งเตือน", perm: "notifications" },
     { t: "ไมโครโฟน", d: "ใช้ตอนเปิด Live หรือคำปลุกเท่านั้น เสียงถูกแปลงเป็นข้อความด้วยระบบของเครื่อง แอปไม่บันทึกเสียงเก็บไว้", b: "อนุญาตไมโครโฟน", perm: "mic" },
     { t: "เลือก AI", d: "บอทตอบเรื่องง่ายได้ทันทีโดยไม่ต้องใช้ AI เรื่องที่ต้องคิดจะส่งให้ AI ที่เลือก: AI ในเครื่อง (Ollama ใน Termux ฟรี), Claude หรือผู้ให้บริการอื่น ตั้งได้ภายหลังในตั้งค่า", b: "ไปตั้งค่า AI", go: "settings" },
@@ -666,6 +667,7 @@ ${jLines || "(ไม่มี)"}
   function onboardStep(i) {
     onboardIdx = i;
     if (i >= STEPS.length) { endOnboard(); return; }
+    if (STEPS[i].pick && Object.keys(N.docs()).length) { onboardStep(i + 1); return; } // the data is already here
     const s = STEPS[i];
     $("obStep").textContent = `ขั้นที่ ${i + 1} จาก ${STEPS.length}`;
     $("obTitle").textContent = s.t; $("obText").textContent = s.d; $("obGo").textContent = s.b;
@@ -674,9 +676,16 @@ ${jLines || "(ไม่มี)"}
   function endOnboard() { $("onboard").hidden = true; try { localStorage.setItem("nassistant.onboarded", "1"); } catch {} }
   on("obGo", "click", () => {
     const s = STEPS[onboardIdx];
+    if (s.pick) { $("importFile").click(); return; } // the system file picker; the result comes back through hooks.imported
     if (s.perm && A) { onboardWaiting = s.perm; if (s.perm === "mic") A.askMic(); else A.askNotifications(); return; }
     if (s.go) { endOnboard(); N.openSection("settings", "ai"); setTimeout(() => $("sProvider").scrollIntoView({ block: "center" }), 100); return; }
     onboardStep(onboardIdx + 1);
+  });
+  N.hooks.imported.push(msg => {
+    if ($("onboard").hidden || !STEPS[onboardIdx].pick) return;
+    if (!/^นำเข้าแล้ว/.test(msg)) { $("obText").textContent = msg + " ลองเลือกไฟล์อีกครั้ง หรือกด \"ข้ามขั้นนี้\""; return; }
+    onboardStep(onboardIdx + 1);
+    $("obText").textContent = msg + " · " + STEPS[onboardIdx].d;
   });
   on("obSkip", "click", () => { onboardWaiting = null; onboardStep(onboardIdx + 1); });
   on("obClose", "click", endOnboard);
@@ -1184,7 +1193,7 @@ ${jLines || "(ไม่มี)"}
   // reported as "feature #N". Numbers never change: new features are added at the end.
   // The test build also draws a red outline around what changed in the rounds the tester has not checked yet.
   // =====================================================================================
-  const NEW_ROUNDS = [1, 2, 3]; // round 1 = the tester's 10 fixes (2026-12-07), round 2 = calendar, numbers, outline, round 3 = push-to-talk, search while busy
+  const NEW_ROUNDS = [1, 2, 3, 4]; // round 1 = the tester's 10 fixes (2026-12-07), round 2 = calendar, numbers, outline, round 3 = push-to-talk, search while busy, round 4 = data file kept on the phone
   const FEATURES = [
     { n: 1, name: "Live คุยด้วยเสียง", tab: "live", sel: "#liveSwitch", inside: true },
     { n: 2, name: "วิธีตอบ: บอท + AI / พูดซ้ำ", tab: "live", sel: "#modeAi" },
@@ -1239,6 +1248,8 @@ ${jLines || "(ไม่มี)"}
     { n: 51, name: "ตั้งค่าปุ่ม Live แบบ PTT", tab: "settings", sel: "#sLivePttRow", r: 3 },
     { n: 52, name: "ปุ่มรีเฟรช: เริ่มระบบแอปใหม่ ข้อมูลไม่หาย", tab: "live", sel: "#refreshBtn", inside: true, r: 3 },
     { n: 53, name: "คำบอกว่าพูดจบ \"ทราบแล้วเปลี่ยน\" ส่งคำพูดทันที", tab: "settings", sel: "#sEndWordRow", r: 3 },
+    { n: 54, name: "นำข้อมูลเดิมกลับหลังติดตั้งแอปใหม่ (ไฟล์ข้อมูล N-assistant.json)", tab: "history", sel: "#importLabel", inside: true, r: 4,
+      how: "ขั้นที่ 2 ตอนเปิดแอปครั้งแรก หรือ ประวัติ › นำเข้าไฟล์ JSON" },
   ];
   const FEAT_KEY = "nassistant.feat";
   const featPrefs = () => Object.assign({ num: true, outline: true }, lsGet(FEAT_KEY, {}));

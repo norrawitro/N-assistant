@@ -64,11 +64,12 @@ crash=$("$ADB" logcat -d -b crash | grep -c "$PKG")
 [ -n "$pid" ] && [ "$crash" = 0 ] && ok "7. starts without a crash" || bad "7. not running or crashed (pid='$pid', crash lines $crash)"
 fi
 
-# 8. The data copy in phone storage is one file with the right name (it was being duplicated as "(N).md").
+# 8. No data files saved under the old wrong name ("….json.md", "… (N).md"); the e2e checks R4-1..3 cover the
+#    data file itself. A "ข้อมูล N-assistant (1).json" is normal after a reinstall (Android keeps the old file apart).
 files=$("$ADB" shell ls /sdcard/Documents/N-assistant/ 2>/dev/null | tr -d '\r')
-dups=$(grep -cE "\([0-9]+\)|\.json\.md$" <<<"$files")
-[ "$dups" = 0 ] && ok "8. no duplicated data files in Documents/N-assistant" \
-  || bad "8. $dups duplicated or misnamed data files in Documents/N-assistant"
+dups=$(grep -cE "^ข้อมูล N-assistant\.json.*\.md$" <<<"$files")
+[ "$dups" = 0 ] && ok "8. no data files under the old wrong name in Documents/N-assistant" \
+  || bad "8. $dups data files under the old wrong name (….json.md) in Documents/N-assistant"
 
 echo
 [ $fails = 0 ] && echo "All checks passed. Still do the phone-only checks in CHECK-BEFORE-SENDING.md." \

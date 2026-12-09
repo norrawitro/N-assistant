@@ -85,6 +85,11 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
   try { const out = adb("root"); adb("wait-for-device"); await sleep(1500); rooted = !/cannot|production/i.test(out) && adb("shell", "id", "-u") === "0"; } catch {}
   console.log("adb as root:", rooted, "· screen", adb("shell", "wm", "size").replace(/\s+/g, " "), adb("shell", "wm", "density").replace(/\s+/g, " "));
   if (APK) { console.log("installing", APK); adb("install", "-r", "-t", APK); }
+  // Start without data files from earlier runs, so a fresh install has nothing to restore.
+  const dropDataFiles = () => { try { adb("shell", "content", "delete", "--uri", "content://media/external/file", "--where", "\"relative_path LIKE 'Documents/N-assistant/%'\""); } catch {} };
+  const dataFiles = () => { try { return adb("shell", "content", "query", "--uri", "content://media/external/file", "--projection", "_display_name", "--where", "\"relative_path='Documents/N-assistant/'\"").split(/\r?\n/).map(l => (l.match(/_display_name=(.*)$/) || [])[1]).filter(Boolean); } catch { return []; } };
+  const DATA_FILE = "ข้อมูล N-assistant.json";
+  dropDataFiles();
   try { adb("shell", "pm", "clear", PKG); } catch {}
   for (const p of ["android.permission.POST_NOTIFICATIONS", "android.permission.RECORD_AUDIO", "android.permission.READ_CALENDAR"]) { try { adb("shell", "pm", "grant", PKG, p); } catch {} }
   adb("reverse", "tcp:11434", "tcp:" + PORT);
@@ -461,6 +466,66 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
     const after = await until(`(() => { const c = JSON.parse(localStorage.getItem("nLiveConvo") || "[]"); return c.some(m => /เริ่มระบบแอปใหม่แล้ว/.test(m.text)) && { keys: Object.keys(localStorage).length, todos: NApp.docs().todos.list.length, convo: c.length, model: NApp.settings().localModel, has: NApp.docs().todos.list.some(t => t.text === "ทดสอบรีเฟรช") }; })()`, 15000);
     console.log("    before", JSON.stringify(before), "after", JSON.stringify(after));
     assert(after.has && after.todos === before.todos && after.model === before.model && after.convo >= before.convo && after.keys >= before.keys, "data changed");
+  });
+
+  await check("R4-1. the data copy on the phone is one file with the right name, updated on each change", async () => {
+    await evaluate(`NApp.showTab("live"); true`);
+    await type("เพิ่มงานทดสอบไฟล์ข้อมูลหนึ่ง");
+    await until(`(NApp.docs().todos || {list:[]}).list.some(t => t.text === "ทดสอบไฟล์ข้อมูลหนึ่ง")`);
+    await sleep(4500);
+    await type("เพิ่มงานทดสอบไฟล์ข้อมูลสอง");
+    await until(`(NApp.docs().todos || {list:[]}).list.some(t => t.text === "ทดสอบไฟล์ข้อมูลสอง")`);
+    await sleep(4500);
+    const names = dataFiles().filter(n => n.startsWith("ข้อมูล"));
+    console.log("    data files:", JSON.stringify(names));
+    assert(names.length === 1 && names[0] === DATA_FILE, "expected only " + DATA_FILE);
+    const text = adb("shell", "cat", `'/sdcard/Documents/N-assistant/${DATA_FILE}'`);
+    assert(/ทดสอบไฟล์ข้อมูลสอง/.test(text), "the file does not have the latest change");
+  });
+
+  await check("R4-2. after the app's data is cleared, it keeps a data file again and does not pile up copies", async () => {
+    // Android takes the old file away from the app when its data is cleared (as after a reinstall): the app must write a new one.
+    try { ws.close(); } catch {}
+    adb("shell", "pm", "clear", PKG);
+    adb("shell", "am", "start", "-n", PKG + "/com.norrawitro.nassistant.MainActivity");
+    await sleep(3000);
+    await connect();
+    await until("!!window.NApp && document.readyState === 'complete'", 60000);
+    await evaluate("document.getElementById('obClose').click(); NApp.showTab('live'); true");
+    await type("เพิ่มงานหลังล้างข้อมูลหนึ่ง");
+    await until(`(NApp.docs().todos || {list:[]}).list.some(t => t.text === "หลังล้างข้อมูลหนึ่ง")`);
+    await sleep(4500);
+    const first = dataFiles().filter(n => n.startsWith("ข้อมูล"));
+    await type("เพิ่มงานหลังล้างข้อมูลสอง");
+    await until(`(NApp.docs().todos || {list:[]}).list.some(t => t.text === "หลังล้างข้อมูลสอง")`);
+    await sleep(4500);
+    const second = dataFiles().filter(n => n.startsWith("ข้อมูล"));
+    console.log("    data files:", JSON.stringify(first), "→", JSON.stringify(second));
+    assert(second.length === first.length && first.length <= 2, "copies piled up");
+    const latest = second.some(n => /หลังล้างข้อมูลสอง/.test(adb("shell", "cat", `'/sdcard/Documents/N-assistant/${n}'`)));
+    assert(latest, "no data file has the latest change");
+    assert(/หลังล้างข้อมูลสอง/.test(await evaluate("Android.readDataFile()")), "the app cannot read its own data file");
+  });
+
+  await check("R4-3. a new install offers to bring the old data back from a chosen file", async () => {
+    const saved = await evaluate("Android.readDataFile()");
+    dropDataFiles(); // what a reinstall looks like: the old file can no longer be found by the app
+    try { ws.close(); } catch {}
+    adb("shell", "pm", "clear", PKG);
+    adb("shell", "am", "start", "-n", PKG + "/com.norrawitro.nassistant.MainActivity");
+    await sleep(3000);
+    await connect();
+    await until("!!window.NApp && document.readyState === 'complete'", 60000);
+    await until("!document.getElementById('onboard').hidden");
+    await evaluate("document.getElementById('obGo').click(); true");
+    const title = await evaluate("document.getElementById('obTitle').textContent");
+    assert(/เคยใช้แอปนี้มาก่อน/.test(title), "step 2 is " + title);
+    assert((await evaluate(`(NApp.docs().todos || {list:[]}).list.length`)) === 0, "data was there before the import");
+    const n = await evaluate(`NApp.importData(${JSON.stringify(JSON.parse(saved))})`);
+    const back = await evaluate(`(NApp.docs().todos || {list:[]}).list.some(t => t.text === "หลังล้างข้อมูลสอง") && NApp.settings().localModel`);
+    console.log("    imported days:", n, "· model after import:", back);
+    assert(back, "the to-do did not come back");
+    await evaluate("document.getElementById('obClose').click(); true");
   });
 
   await check("delete everything", async () => {

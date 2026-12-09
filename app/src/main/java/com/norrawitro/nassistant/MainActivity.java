@@ -1019,9 +1019,29 @@ public class MainActivity extends Activity {
          */
         @JavascriptInterface
         public String writeTextFile(String name, String text) {
+            return writeFile(name, text) == null ? "" : android.os.Environment.DIRECTORY_DOCUMENTS + "/N-assistant/" + name;
+        }
+
+        /**
+         * Writes a text file in Documents/N-assistant/ and returns its content URI, or null.
+         * The URI is remembered: after the app's data is cleared or the app is reinstalled, Android no longer counts the
+         * old file as this app's (it cannot even see it), so a new file is made, which Android may name "name (1).json".
+         * Looking a file up by its name alone then fails, so the URI is what finds it again.
+         */
+        private Uri writeFile(String name, String text) {
             String folder = android.os.Environment.DIRECTORY_DOCUMENTS + "/N-assistant/";
+            android.content.SharedPreferences prefs = getSharedPreferences("textFiles", MODE_PRIVATE);
+            android.content.ContentResolver cr = getContentResolver();
+            byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+            String known = prefs.getString(name, null);
+            if (known != null) {
+                Uri uri = Uri.parse(known);
+                try (OutputStream os = cr.openOutputStream(uri, "wt")) {
+                    if (os != null) { os.write(bytes); return uri; }
+                } catch (Exception gone) { /* deleted, or no longer this app's: make a new one */ }
+                prefs.edit().remove(name).apply();
+            }
             try {
-                android.content.ContentResolver cr = getContentResolver();
                 Uri files = android.provider.MediaStore.Files.getContentUri("external");
                 Uri uri = null;
                 try (android.database.Cursor c = cr.query(files, new String[]{android.provider.MediaStore.MediaColumns._ID},
@@ -1032,19 +1052,54 @@ public class MainActivity extends Activity {
                 if (uri == null) {
                     android.content.ContentValues v = new android.content.ContentValues();
                     v.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name);
-                    v.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "text/markdown");
+                    // The MIME type must match the extension: Android adds the extension of the type otherwise
+                    // ("ข้อมูล N-assistant.json" saved as text/markdown became "….json.md", a new "(N)" copy each time).
+                    v.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mimeOf(name));
                     v.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, folder);
                     uri = cr.insert(files, v);
                 }
-                if (uri == null) return "";
+                if (uri == null) return null;
                 try (OutputStream os = cr.openOutputStream(uri, "wt")) {
-                    if (os == null) return "";
-                    os.write(text.getBytes(StandardCharsets.UTF_8));
+                    if (os == null) return null;
+                    os.write(bytes);
                 }
-                return folder + name;
+                prefs.edit().putString(name, uri.toString()).apply();
+                return uri;
             } catch (Exception e) {
-                return "";
+                return null;
             }
+        }
+
+        private String mimeOf(String name) {
+            String n = name.toLowerCase(java.util.Locale.ROOT);
+            return n.endsWith(".json") ? "application/json" : n.endsWith(".md") ? "text/markdown" : "text/plain";
+        }
+
+        /**
+         * Deletes this app's extra copies of a file in Documents/N-assistant ("name.json.md", "name.json (3).md",
+         * "name (2).json") made by the old MIME bug, keeping the file just written. Android shows the app only its own
+         * files here, so files of an earlier install are never touched.
+         */
+        private void dropCopies(String name, Uri keep) {
+            try {
+                int dot = name.lastIndexOf('.');
+                String base = dot > 0 ? name.substring(0, dot) : name;
+                long keepId = android.content.ContentUris.parseId(keep);
+                android.content.ContentResolver cr = getContentResolver();
+                Uri files = android.provider.MediaStore.Files.getContentUri("external");
+                try (android.database.Cursor c = cr.query(files, new String[]{android.provider.MediaStore.MediaColumns._ID, android.provider.MediaStore.MediaColumns.DISPLAY_NAME},
+                        android.provider.MediaStore.MediaColumns.RELATIVE_PATH + "=? AND " + android.provider.MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ?",
+                        new String[]{android.os.Environment.DIRECTORY_DOCUMENTS + "/N-assistant/", base + "%"}, null)) {
+                    String copy = " [(][0-9]+[)][.].+"; // " (3).md"
+                    while (c != null && c.moveToNext()) {
+                        String n = c.getString(1);
+                        if (n == null || c.getLong(0) == keepId) continue;
+                        if (n.equals(name) || n.startsWith(name + ".") || n.matches(java.util.regex.Pattern.quote(base) + copy)
+                                || n.matches(java.util.regex.Pattern.quote(name) + copy))
+                            cr.delete(android.content.ContentUris.withAppendedId(files, c.getLong(0)), null, null);
+                    }
+                }
+            } catch (Exception ignored) {}
         }
 
         /** Android's own uninstall prompt for this app. */
@@ -1180,7 +1235,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void saveDataFile(String json) {
-            io.execute(() -> writeTextFile(DATA_NAME, json));
+            io.execute(() -> { Uri u = writeFile(DATA_NAME, json); if (u != null) dropCopies(DATA_NAME, u); });
         }
 
         /** The saved data, or "" when there is none (for example after a fresh install). */
@@ -1189,11 +1244,24 @@ public class MainActivity extends Activity {
             try {
                 android.content.ContentResolver cr = getContentResolver();
                 android.net.Uri files = android.provider.MediaStore.Files.getContentUri("external");
-                android.net.Uri uri = null;
-                try (android.database.Cursor c = cr.query(files, new String[]{android.provider.MediaStore.MediaColumns._ID},
+                String known = getSharedPreferences("textFiles", MODE_PRIVATE).getString(DATA_NAME, null);
+                android.net.Uri uri = known == null ? null : android.net.Uri.parse(known);
+                if (uri != null) {
+                    try (java.io.InputStream in = cr.openInputStream(uri)) {
+                        if (in != null) return new String(slurp(in), StandardCharsets.UTF_8);
+                    } catch (Exception gone) { uri = null; }
+                }
+                if (uri == null) try (android.database.Cursor c = cr.query(files, new String[]{android.provider.MediaStore.MediaColumns._ID},
                         android.provider.MediaStore.MediaColumns.RELATIVE_PATH + "=? AND " + android.provider.MediaStore.MediaColumns.DISPLAY_NAME + "=?",
                         new String[]{"Documents/N-assistant/", DATA_NAME}, null)) {
                     if (c != null && c.moveToFirst()) uri = android.content.ContentUris.withAppendedId(files, c.getLong(0));
+                }
+                if (uri == null) { // saved by 1.0.93 or older under a wrong name ("….json.md", "… (N).md"): take the newest
+                    try (android.database.Cursor c = cr.query(files, new String[]{android.provider.MediaStore.MediaColumns._ID},
+                            android.provider.MediaStore.MediaColumns.RELATIVE_PATH + "=? AND " + android.provider.MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ?",
+                            new String[]{"Documents/N-assistant/", DATA_NAME + "%"}, android.provider.MediaStore.MediaColumns.DATE_MODIFIED + " DESC")) {
+                        if (c != null && c.moveToFirst()) uri = android.content.ContentUris.withAppendedId(files, c.getLong(0));
+                    }
                 }
                 if (uri == null) return "";
                 try (java.io.InputStream in = cr.openInputStream(uri)) {
