@@ -69,6 +69,16 @@ async function check(name, fn) {
     // When the page stops answering, say what is on the screen (a dialog or another app in front, for example).
     if (/^timeout/.test(e.message)) { try { console.log("    on screen:", adb("shell", "dumpsys", "window").split(/\r?\n/).filter(l => /mCurrentFocus|mFocusedApp/.test(l)).map(l => l.trim()).join(" | ")); } catch {} }
   }
+  traceDataFiles();
+}
+// Prints the data files in Documents/N-assistant with their owner whenever they change, so a log shows which
+// check made Android take a file away from the app (owner_package_name=NULL) or made a "(1)" copy.
+let lastDataFiles = "";
+function traceDataFiles() {
+  try {
+    const now = adb("shell", "content", "query", "--uri", "content://media/external/file", "--projection", "_id:_display_name:owner_package_name", "--where", "\"relative_path LIKE 'Documents/N-assistant/%'\"").replace(/\s*Row: \d+ /g, "\n      ").trim();
+    if (now !== lastDataFiles) { console.log("    data files now:", now); lastDataFiles = now; }
+  } catch {}
 }
 const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
 
