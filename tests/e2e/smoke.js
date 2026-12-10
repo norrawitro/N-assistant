@@ -88,6 +88,23 @@ function traceDataFiles() {
   } catch {}
 }
 const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
+/**
+ * Clears the app's data and waits until Android's media store has handled it. The media store takes the app's files
+ * in Documents away ("Orphaned N items") only when it gets to the "data cleared" event; right after boot it is busy
+ * scanning and can get there late, after the restarted app made a new file, and then takes that one away too.
+ */
+async function clearAppData() {
+  try { adb("logcat", "-c"); } catch {}
+  adb("shell", "pm", "clear", PKG);
+  const end = Date.now() + 60000;
+  while (Date.now() < end) {
+    let log = "";
+    try { log = execFileSync("adb", ["logcat", "-d", "-s", "MediaProvider"], { encoding: "utf8", maxBuffer: 64 << 20 }); } catch {}
+    if (/End Intent \{ act=android\.intent\.action\.PACKAGE_DATA_CLEARED/.test(log)) return;
+    await sleep(500);
+  }
+  console.log("    (the media store did not report the data clear within 60 s)");
+}
 
 (async () => {
   try { fs.unlinkSync(LOG); } catch {}
@@ -107,7 +124,7 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
   const dataFiles = () => { try { return adb("shell", "content", "query", "--uri", "content://media/external/file", "--projection", "_display_name", "--where", "\"relative_path='Documents/N-assistant/'\"").split(/\r?\n/).map(l => (l.match(/_display_name=(.*)$/) || [])[1]).filter(Boolean); } catch { return []; } };
   const DATA_FILE = "ข้อมูล N-assistant.json";
   dropDataFiles();
-  try { adb("shell", "pm", "clear", PKG); } catch {}
+  try { await clearAppData(); } catch {}
   for (const p of ["android.permission.POST_NOTIFICATIONS", "android.permission.RECORD_AUDIO", "android.permission.READ_CALENDAR"]) { try { adb("shell", "pm", "grant", PKG, p); } catch {} }
   adb("reverse", "tcp:11434", "tcp:" + PORT);
   adb("shell", "am", "start", "-n", PKG + "/com.norrawitro.nassistant.MainActivity");
@@ -503,7 +520,7 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
   await check("R4-2. after the app's data is cleared, it keeps a data file again and does not pile up copies", async () => {
     // Android takes the old file away from the app when its data is cleared (as after a reinstall): the app must write a new one.
     try { ws.close(); } catch {}
-    adb("shell", "pm", "clear", PKG);
+    await clearAppData();
     adb("shell", "am", "start", "-n", PKG + "/com.norrawitro.nassistant.MainActivity");
     await sleep(3000);
     await connect();
@@ -528,7 +545,7 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
     const saved = await evaluate("Android.readDataFile()");
     dropDataFiles(); // what a reinstall looks like: the old file can no longer be found by the app
     try { ws.close(); } catch {}
-    adb("shell", "pm", "clear", PKG);
+    await clearAppData();
     adb("shell", "am", "start", "-n", PKG + "/com.norrawitro.nassistant.MainActivity");
     await sleep(3000);
     await connect();

@@ -1169,3 +1169,13 @@ Request: the owner asked whether what they write is kept on the phone or only in
   - R4-2: after clearing the app's data, two saves give a file with the latest change, the number of files does not grow, and the app reads its own file.
   - R4-3: after a clear with no file, first run shows the restore step, and importing the saved file brings the to-dos back.
 - **Not tested:** a real phone, and the system file picker itself (e2e calls the import directly).
+
+## 2026-12-10: R4-1/R4-2 failed on GitHub (Android 14) but passed on Lenovo (Android 15)
+
+- GitHub's e2e left `ข้อมูล N-assistant (1).json` in R4-1. A trace after each check showed the app's own file losing its owner (`owner_package_name=NULL`) during the first tests, with no adb command at that time.
+- The media store log said why: `PACKAGE_DATA_CLEARED` … `Orphaned 1 items belonging to com.norrawitro.nassistant.test`. This is the `pm clear` from the start of the e2e. The just-booted emulator was busy scanning (22 s), handled the clear late, and took away the file the restarted app had already made.
+- On Android 14 by hand (Lenovo), saves and the refresh button kept the owner. So this is test timing, not an app bug. On a phone, files are taken away only by a data clear or reinstall, which round 4 handles.
+- Fix (test only): `clearAppData()` waits for the media store to finish the clear before the app starts. The e2e also prints the data files and their owner whenever they change, plus the media store log when one loses its owner.
+- The Android 14 emulator made on Lenovo for this was deleted (drive C was down to 3.7 GB free); its system image (4.2 GB) is kept.
+- Added row 12 to CHECK-BEFORE-SENDING.md.
+
