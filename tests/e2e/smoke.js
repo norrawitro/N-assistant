@@ -77,7 +77,14 @@ let lastDataFiles = "";
 function traceDataFiles() {
   try {
     const now = adb("shell", "content", "query", "--uri", "content://media/external/file", "--projection", "_id:_display_name:owner_package_name", "--where", "\"relative_path LIKE 'Documents/N-assistant/%'\"").replace(/\s*Row: \d+ /g, "\n      ").trim();
-    if (now !== lastDataFiles) { console.log("    data files now:", now); lastDataFiles = now; }
+    if (now !== lastDataFiles) {
+      console.log("    data files now:", now);
+      // What Android's media store did to them (scans, inserts, deletes) since the last change.
+      if (/owner_package_name=NULL/.test(now) && !/owner_package_name=NULL/.test(lastDataFiles)) {
+        try { console.log("    media log:\n" + adb("logcat", "-d", "-v", "time").split(/\r?\n/).filter(l => /MediaProvider|MediaScanner|ModernMediaScanner|N-assistant|FuseDaemon|scan/i.test(l)).slice(-80).map(l => "      " + l).join("\n")); } catch {}
+      }
+      lastDataFiles = now;
+    }
   } catch {}
 }
 const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
