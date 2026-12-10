@@ -41,7 +41,7 @@ http.createServer((req, res) => {
     if (req.method === "POST" && req.url === "/api/chat") {
       const content = (j.messages && j.messages[0] && j.messages[0].content) || "";
       const images = (j.messages && j.messages[0] && j.messages[0].images) || [];
-      log({ path: "/api/chat", model: j.model, stream: !!j.stream, head: content.slice(0, 200), tail: content.slice(-300), images: images.length });
+      log({ path: "/api/chat", model: j.model, stream: !!j.stream, head: content.slice(0, 200), tail: content.slice(-300), images: images.length, web: (content.match(/แอปค้นเรื่อง[^\n]*|ข้อมูลจากวิกิพีเดีย เรื่อง[^\n]*/) || [""])[0].slice(0, 200) });
       const weekly = content.includes("สรุปสัปดาห์นี้");
       const text = images.length ? "ภาพทดสอบ: แมวสีส้มนั่งบนโต๊ะ"
         : content.startsWith("Translate the following") ? "สวัสดี คุณสบายดีไหม (แปลทดสอบ)"

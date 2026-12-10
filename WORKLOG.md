@@ -1179,3 +1179,41 @@ Request: the owner asked whether what they write is kept on the phone or only in
 - The Android 14 emulator made on Lenovo for this was deleted (drive C was down to 3.7 GB free); its system image (4.2 GB) is kept.
 - Added row 12 to CHECK-BEFORE-SENDING.md.
 
+
+## 2026-12-11: round 5, internet search and Wikipedia did not work
+
+Report from the tester: "ฟังก์ชันค้นหาข้อมูลในอินเทอร์เน็ตไม่ทำงาน AI ตอบว่าค้นไม่ได้ ค้นวิกิพีเดียไม่ได้ เวอร์ชันก่อนทำได้". The user said to fix it.
+
+### Causes found (measured, not guessed)
+1. **Wikipedia refused the app.** Since 2026 Wikimedia limits apps whose User-Agent has no URL or email. The app sent `N-assistant/1.0 (personal assistant app)`.
+   - Measured with 25 requests in a row: that User-Agent got 10 × 200 and then 15 × 429 (Too Many Requests).
+   - With `N-assistant/1.0 (https://github.com/norrawitro/N-assistant)` all 25 got 200.
+   - Phones often share one public address, so a phone could hit the limit at once. The app swallowed the error and asked the AI instead.
+2. **"วิกิพีเดีย" was not a search word.** Since round 1 only search words use the internet. "วิกิพีเดียเรื่อง…", "หาในวิกิพีเดีย…" and "ขอข้อมูลจากอินเทอร์เน็ต…" went straight to the AI.
+3. **"วิกิพีเดีย" stayed in the looked-up words.** "ค้นหาในวิกิพีเดียเรื่องช้างเอเชีย" looked up "วิกิพีเดีย ช้างเอเชีย" and found "ช้างอารีนา", which did not fit.
+4. **Names were cut apart.** The query cleaning removed หา inside words: "กรุงเทพมหานคร" became "กรุงเทพม นคร" and "มหาราช" became "ม ราช".
+5. **The AI did not know the app had searched.** It got the sentence "ค้นหา…" with no note, so it answered that it cannot search the internet. The chat page never searched at all.
+
+### Changes
+- **MainActivity:**
+  - the User-Agent is now `WEB_AGENT`, with the repo URL;
+  - `webSearch` reports `error` (`net`, `busy` for 429, `http N`).
+- **cmds.js:**
+  - search words now include วิกิ / วิกิพีเดีย / wiki and "จากอินเทอร์เน็ต";
+  - `webQuery` removes the source ("ในวิกิพีเดีย", "จากเน็ต" …), the asking words, and leading or trailing question words;
+  - a bare "หา" is removed only at the start of a phrase.
+- **kb.js:** STOP keeps หา inside มหา-, หาด and หาร.
+- **app.js (Live):**
+  - looks up the cleaned words without cleaning them again;
+  - when nothing fits, the bot says why: not found / no internet / Wikipedia busy;
+  - the AI gets the whole sentence plus a note: "แอปค้นให้แล้ว ผลคือ … ห้ามตอบว่าค้นอินเทอร์เน็ตไม่ได้". This also works for questions queued while the AI was busy.
+- **app.js (chat page):** a search word looks the question up on Wikipedia first. The AI gets the article (or the note) in its prompt.
+- **features.js:** #11 is marked round 5, and new #55 is the chat page search.
+
+### Checks
+- Replayed 16 typical phrases through cmds.js and kb.js against the live Wikipedia API with the new User-Agent: 16/16 found the right article. Before, 3 found the wrong one and 3 never reached the web.
+- New e2e checks:
+  - R5-1: the Wikipedia phrase answers from Wikipedia;
+  - R5-2: when nothing is found, the bot gives the reason and the AI prompt carries the note;
+  - R5-3: the chat page looks things up first.
+- The mock AI now logs the web part of the prompt.

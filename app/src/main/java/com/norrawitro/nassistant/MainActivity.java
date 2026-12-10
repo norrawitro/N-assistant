@@ -1151,6 +1151,12 @@ public class MainActivity extends Activity {
          * Wikipedia (Thai) for Live: the best matching article's opening paragraph. Answered as "wiki" with
          * {id, title, extract}; an empty extract means nothing was found.
          */
+        /**
+         * Wikipedia asks every app to name itself with a way to reach its maker. Without one, its 2026 limits refuse an
+         * app after about 10 requests from the same address (HTTP 429), and phones often share one address.
+         */
+        static final String WEB_AGENT = "N-assistant/1.0 (https://github.com/norrawitro/N-assistant)";
+
         @JavascriptInterface
         public void wikiSearch(String id, String query) {
             io.execute(() -> {
@@ -1162,7 +1168,7 @@ public class MainActivity extends Activity {
                     java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
                     c.setConnectTimeout(6000);
                     c.setReadTimeout(8000);
-                    c.setRequestProperty("User-Agent", "N-assistant/1.0 (personal assistant app)");
+                    c.setRequestProperty("User-Agent", WEB_AGENT);
                     JSONObject root = new JSONObject(new String(slurp(c.getInputStream()), StandardCharsets.UTF_8));
                     JSONObject q = root.optJSONObject("query");
                     JSONObject pages = q == null ? null : q.optJSONObject("pages");
@@ -1191,14 +1197,16 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void webSearch(String id, String query, String template) {
             io.execute(() -> {
-                String title = "", text = "";
+                String title = "", text = "", error = "";
                 try {
                     String url = template.replace("{q}", java.net.URLEncoder.encode(query, "UTF-8"));
                     if (!url.startsWith("https://")) throw new Exception("only https");
                     java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
                     c.setConnectTimeout(6000);
                     c.setReadTimeout(8000);
-                    c.setRequestProperty("User-Agent", "N-assistant/1.0 (personal assistant app)");
+                    c.setRequestProperty("User-Agent", WEB_AGENT);
+                    int code = c.getResponseCode();
+                    if (code != 200) throw new Exception(code == 429 ? "busy" : "http " + code);
                     String body = new String(slurp(c.getInputStream()), StandardCharsets.UTF_8);
                     if (body.trim().startsWith("{")) {
                         JSONObject root = new JSONObject(body);
@@ -1219,12 +1227,17 @@ public class MainActivity extends Activity {
                                 .replaceAll("<[^>]+>", " ").replace("&nbsp;", " ").replaceAll("\\s+", " ").trim();
                         if (text.length() > 1500) text = text.substring(0, 1500);
                     }
-                } catch (Exception ignored) {} // no network, or the site refused: the page moves on to the next source
+                } catch (java.net.UnknownHostException | java.net.SocketTimeoutException | java.net.ConnectException e) {
+                    error = "net"; // no network: the page moves on and says so if nothing else works
+                } catch (Exception e) {
+                    error = e.getMessage() == null ? "error" : e.getMessage(); // e.g. "busy" (429: too many requests)
+                }
                 JSONObject out = new JSONObject();
                 try {
                     out.put("id", id);
                     out.put("title", title);
                     out.put("extract", text);
+                    out.put("error", error);
                 } catch (Exception ignored) {}
                 emit("web", out.toString());
             });

@@ -273,10 +273,11 @@
   let webWait = null; // { id, q, idx, list, timer }
   // The last searches, in order: which sites were tried and what came after (for the error log and the e2e test).
   const webTrace = [];
-  function startWeb(q) {
+  /** q: what to look up (without "ค้นหา…"); asked: the whole sentence, which the AI gets if nothing is found. */
+  function startWeb(q, asked = q) {
     setLight("bot-work");
     const list = [{ name: "วิกิพีเดีย", url: WIKI_TEMPLATE }, ...parseWebSources(settings().webSources)];
-    webWait = { id: "w" + uid(), q, idx: 0, list, timer: null };
+    webWait = { id: "w" + uid(), q, asked, idx: 0, list, timer: null, errors: [] };
     webTrace.push(webWait.trace = { q, at: Date.now(), tried: [], then: "" }); if (webTrace.length > 20) webTrace.shift();
     tryWebSource();
   }
@@ -285,19 +286,44 @@
     clearTimeout(w.timer);
     if (w.idx >= w.list.length) { // no source had it: the AI answers alone (after its current answer, if busy)
       webWait = null;
-      if (w.trace) w.trace.then = liveJob ? "ai-queue" : "ai";
-      if (liveJob) { liveQueue.push(w.q); liveReply("ไม่พบในเว็บ จะส่งให้เอไอต่อจากคำตอบแรกครับ", "bot"); renderConvo(); }
-      else askLiveAI(w.q);
+      const why = webWhy(w.q, w.errors);
+      if (w.trace) { w.trace.then = liveJob ? "ai-queue" : "ai"; w.trace.why = why; w.trace.errors = [...w.errors]; }
+      // The AI is told the app already searched, so it does not answer "I cannot search the internet".
+      const note = webNote(w.q, why);
+      if (liveJob) { liveQueue.push(w.asked); liveNotes[w.asked] = note; liveReply(why + " จะส่งให้เอไอต่อจากคำตอบแรกครับ", "bot"); renderConvo(); }
+      else { liveReply(why + " ให้เอไอตอบจากความรู้ของมันเองนะครับ", "bot"); askLiveAI(w.asked, "", { webNote: note }); }
       return;
     }
-    const query = (window.NKb ? NKb.cleanQuery(w.q) : "") || w.q;
-    w.timer = setTimeout(() => { if (webWait === w) { w.idx++; tryWebSource(); } }, 10000);
+    const query = w.q; // already without the "please search" words (NCmds.webQuery); cleaning again cut names apart
+    w.timer = setTimeout(() => { if (webWait === w) { w.errors.push("timeout"); w.idx++; tryWebSource(); } }, 10000);
     if (w.trace) w.trace.tried.push(w.list[w.idx].name);
     A.webSearch(w.id, query, w.list[w.idx].url);
   }
   // Wikipedia and the other sites are used only when the title really matches the question's words.
   const wikiRelevant = (q, title, extract) => NKb.relevant(q, title, extract);
+  /** What to tell the person when no source had an answer. errors: from MainActivity.webSearch ("net", "busy", …). */
+  function webWhy(q, errors) {
+    if (errors.length && errors.every(e => e === "net" || e === "timeout")) return "ต่ออินเทอร์เน็ตไม่ได้ จึงค้นไม่ได้";
+    if (errors.includes("busy")) return "วิกิพีเดียยังไม่ให้ค้นตอนนี้ เพราะมีการค้นจากเครือข่ายเดียวกันมากเกินไป";
+    if (errors.length) return "ค้นในเว็บไม่สำเร็จ";
+    return `ค้นในวิกิพีเดียแล้ว ไม่พบเรื่อง${q}`;
+  }
+  function webNote(q, why) {
+    return `แอปค้นเรื่อง "${q}" ในอินเทอร์เน็ตให้แล้ว ผลคือ ${why} ห้ามตอบว่าคุณค้นอินเทอร์เน็ตไม่ได้ ให้ตอบจากความรู้ของคุณเอง และถ้าไม่แน่ใจให้บอกตรงๆ`;
+  }
+  const liveNotes = {}; // queued question -> what the web search found, for when the AI gets to it
+  /** One look-up for the chat page: resolves { title, extract, error } from Wikipedia (no relevance check here). */
+  const chatWebWaits = {};
+  function chatWeb(q) {
+    return new Promise(res => {
+      const id = "c" + uid();
+      const t = setTimeout(() => { delete chatWebWaits[id]; res({ error: "timeout" }); }, 12000);
+      chatWebWaits[id] = r => { clearTimeout(t); res(r); };
+      A.webSearch(id, q, WIKI_TEMPLATE);
+    });
+  }
   handlers.web = r => {
+    if (r && chatWebWaits[r.id]) { const f = chatWebWaits[r.id]; delete chatWebWaits[r.id]; f(r); return; }
     const w = webWait;
     if (!r || !w || r.id !== w.id) return;
     clearTimeout(w.timer);
@@ -310,6 +336,7 @@
       liveReply(answer, "bot", { src: src.name });
       return;
     }
+    if (r.error) w.errors.push(r.error);
     w.idx++; tryWebSource(); // this site had nothing that fits: try the next one
   };
   // A copy made while Live is on (and the app is on screen) is read once, automatically.
@@ -1003,7 +1030,7 @@
     // A search word always goes to the web first, even while the AI is still busy with an earlier question.
     if (wantsWeb && A && A.wikiSearch) {
       if (settings().offline) liveReply("โหมดออฟไลน์เปิดอยู่ จึงค้นในอินเทอร์เน็ตไม่ได้ จะตอบจากในเครื่องแทนครับ", "bot");
-      else { startWeb(NCmds.webQuery(t)); return; }
+      else { startWeb(NCmds.webQuery(t), t); return; }
     }
     const kbTop = kbFiles().length ? NKb.search(kbAll(), t, 1)[0] : null;
     const kbHits = kbFiles().length ? NKb.search(kbAll(), t, 5).filter(r => r.cover >= KB_DIRECT) : [];
@@ -1242,7 +1269,7 @@
   });
   /** Questions that are about this app, the bot or the AI itself: never looked up on Wikipedia. */
   const NO_WIKI = /บอท|เอไอ|\bAI\b|แอป|คำตอบ|ความจำ|คลังความรู้|ระบบ|ฉัน|ผม|คุณ|ล่าสุด/i;
-  function livePrompt(text, wikiCtx = "") {
+  function livePrompt(text, wikiCtx = "", webNote = "") {
     const now = new Date();
     // Only the person and the AI; the quick bot's instant answers and notes are left out to keep the prompt short.
     let past = convo.filter(m => m.who === "me" || m.who === "app");
@@ -1265,7 +1292,7 @@ ${kbText ? `ข้อมูลจากคลังความรู้ขอ�
 บทสนทนาก่อนหน้า:
 ${history || "(เริ่มบทสนทนาใหม่)"}
 
-${wikiCtx ? `ข้อมูลจากวิกิพีเดียที่ค้นได้ (ใช้ประกอบเฉพาะเมื่อตรงกับคำถาม ถ้าไม่ตรงให้ตอบจากความรู้ของคุณเอง ห้ามอ้างวิกิพีเดียถ้าไม่ได้ใช้):\n${wikiCtx}\n` : ""}ผู้ใช้พูดว่า: ${text}
+${wikiCtx ? `ข้อมูลจากวิกิพีเดียที่ค้นได้ (ใช้ประกอบเฉพาะเมื่อตรงกับคำถาม ถ้าไม่ตรงให้ตอบจากความรู้ของคุณเอง ห้ามอ้างวิกิพีเดียถ้าไม่ได้ใช้):\n${wikiCtx}\n` : ""}${webNote ? webNote + "\n" : ""}ผู้ใช้พูดว่า: ${text}
 
 ตัดสินใจว่าจะตอบสนองอย่างไร แล้วตอบเป็น JSON เท่านั้น:
 - reply = สิ่งที่จะพูดออกเสียงให้ผู้ใช้ฟัง ภาษาไทย สั้น 1-3 ประโยค เป็นภาษาพูด ห้ามมี markdown, emoji, รายการหัวข้อ หรือสัญลักษณ์
@@ -1277,7 +1304,7 @@ ${wikiCtx ? `ข้อมูลจากวิกิพีเดียที่�
     setLight("ai-think");
     stopThinking();
     let job;
-    try { job = buildJob("live", "live", livePrompt(text, wikiCtx), { schema: liveSchema(), effort: "low", userText: text, choice: opts.choice || "" }); }
+    try { job = buildJob("live", "live", livePrompt(text, wikiCtx, opts.webNote || ""), { schema: liveSchema(), effort: "low", userText: text, choice: opts.choice || "" }); }
     catch (e) { liveReply("ยังใช้ AI ไม่ได้ " + e.message.replace(/"/g, ""), "note"); return false; }
     liveJob = { id: job.id, at: Date.now(), q: text };
     askedPut(job.id, { q: text, at: Date.now() });
@@ -1303,8 +1330,10 @@ ${wikiCtx ? `ข้อมูลจากวิกิพีเดียที่�
   /** After an AI answer: what was said meanwhile goes to the AI as the next question. */
   function sendQueued() {
     if (!liveQueue.length || liveJob) return;
-    const more = liveQueue.join(" "); liveQueue = [];
-    if (askLiveAI("ข้อมูลเพิ่มเติมจากผู้ใช้ (พูดระหว่างรอคำตอบก่อนหน้า): " + more)) addConvo("note", "ส่งข้อมูลเพิ่มให้ AI แล้ว");
+    const more = liveQueue.join(" ");
+    const notes = liveQueue.map(q => liveNotes[q]).filter(Boolean).join("\n");
+    liveQueue.forEach(q => delete liveNotes[q]); liveQueue = [];
+    if (askLiveAI("ข้อมูลเพิ่มเติมจากผู้ใช้ (พูดระหว่างรอคำตอบก่อนหน้า): " + more, "", { webNote: notes })) addConvo("note", "ส่งข้อมูลเพิ่มให้ AI แล้ว");
   }
   function applyLiveResult(res) {
     if (abandonedLive.has(res.id)) { askedPut(res.id, null); return; } // cancelled, or already reported as "no answer in 5 minutes"
@@ -1670,7 +1699,7 @@ ${wikiCtx ? `ข้อมูลจากวิกิพีเดียที่�
     $("chatSend").textContent = busy ? "รอ…" : "ส่ง";
     renderChat();
   }
-  function chatPrompt(text) {
+  function chatPrompt(text, webCtx = "") {
     const now = new Date(), b = today().morning.brief;
     const history = chatMsgs().filter(m => m.role !== "note").slice(-8).map(m => `${m.role === "user" ? "ผู้ใช้" : "ผู้ช่วย"}: ${m.text}`).join("\n");
     const rems = reminders().filter(r => r.on !== false && nextAt(r)).slice(0, 15).map(r => `${reminderWhen(r)} ${r.text}`).join("; ");
@@ -1683,15 +1712,28 @@ ${contextText(todayDate())}
 บทสนทนาก่อนหน้า:
 ${history || "(เริ่มบทสนทนาใหม่)"}
 
-ข้อความล่าสุดจากผู้ใช้: ${text}
+${webCtx}ข้อความล่าสุดจากผู้ใช้: ${text}
 
 ตอบเป็น JSON เท่านั้น: reply = คำตอบถึงผู้ใช้, reminders = การเตือนที่ต้องตั้งใหม่ (ใส่เฉพาะเมื่อผู้ใช้ขอให้เตือน ไม่อย่างนั้นให้เป็น []) แต่ละรายการมี text, time ("HH:MM" แบบ 24 ชั่วโมง), date ("YYYY-MM-DD" คำนวณจากวันที่ตอนนี้), repeat ("once" | "daily" | "weekdays" | "weekly") ถ้าตั้งเตือนให้บอกเวลาที่ตั้งไว้ใน reply ด้วย`;
   }
+  let chatSearching = false; // a second press while Wikipedia is being asked does nothing
   async function sendChat(text) {
     text = String(text || "").trim();
-    if (!text || isPending("chat", "chat")) return;
+    if (!text || isPending("chat", "chat") || chatSearching) return;
+    // A search word ("ค้นหา", "วิกิพีเดีย", …) looks it up on Wikipedia first; the AI gets what was found.
+    let webCtx = "";
+    if (window.NCmds && NCmds.wantsWeb(text) && A && A.webSearch && !settings().offline) {
+      $("chatStatus").textContent = "กำลังค้นในวิกิพีเดีย…";
+      chatSearching = true; $("chatSend").disabled = true;
+      const q = NCmds.webQuery(text), r = await chatWeb(q);
+      chatSearching = false; $("chatSend").disabled = false;
+      const fits = r.extract && NKb.relevant(q, r.title || "", r.extract);
+      webCtx = fits
+        ? `ข้อมูลจากวิกิพีเดีย เรื่อง${r.title} (แอปค้นให้แล้ว ตอบจากข้อมูลนี้และบอกว่ามาจากวิกิพีเดีย):\n${NKb.excerpt(r.extract, 1200)}\n\n`
+        : webNote(q, webWhy(q, r.error ? [r.error] : [])) + "\n\n";
+    }
     let job;
-    try { job = buildJob("chat", "chat", chatPrompt(text), { schema: CHAT_SCHEMA, effort: "low" }); }
+    try { job = buildJob("chat", "chat", chatPrompt(text, webCtx), { schema: CHAT_SCHEMA, effort: "low" }); }
     catch (e) { $("chatStatus").textContent = e.message; return; }
     $("chatStatus").textContent = "";
     $("chatInput").value = "";

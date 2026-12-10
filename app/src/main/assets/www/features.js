@@ -1193,7 +1193,7 @@ ${jLines || "(ไม่มี)"}
   // reported as "feature #N". Numbers never change: new features are added at the end.
   // The test build also draws a red outline around what changed in the rounds the tester has not checked yet.
   // =====================================================================================
-  const NEW_ROUNDS = [1, 2, 3, 4]; // round 1 = the tester's 10 fixes (2026-12-07), round 2 = calendar, numbers, outline, round 3 = push-to-talk, search while busy, round 4 = data file kept on the phone
+  const NEW_ROUNDS = [1, 2, 3, 4, 5]; // round 1 = the tester's 10 fixes (2026-12-07), round 2 = calendar, numbers, outline, round 3 = push-to-talk, search while busy, round 4 = data file kept on the phone, round 5 = web search and Wikipedia fixed
   const FEATURES = [
     { n: 1, name: "Live คุยด้วยเสียง", tab: "live", sel: "#liveSwitch", inside: true },
     { n: 2, name: "วิธีตอบ: บอท + AI / พูดซ้ำ", tab: "live", sel: "#modeAi" },
@@ -1205,7 +1205,7 @@ ${jLines || "(ไม่มี)"}
     { n: 8, name: "อ่านข้อความออกเสียง / พิมพ์ถาม", tab: "live", sel: "#p-live .readcard" },
     { n: 9, name: "บันทึกการสนทนา", tab: "live", sel: "#convoCard" },
     { n: 10, name: "หน้าแรกเลื่อนแล้วหยุดพอดีทีละหน้าจอ", tab: "live", how: "เลื่อนหน้าแรกขึ้นลง", r: 1 },
-    { n: 11, name: "ค้นเน็ตเฉพาะเมื่อมีคำว่า ค้นหา", tab: "live", how: 'พูดว่า "ค้นหาประวัติวัดอรุณ"', r: 1 },
+    { n: 11, name: "ค้นเน็ตเมื่อมีคำว่า ค้นหา หรือ วิกิพีเดีย", tab: "live", how: 'พูดว่า "ค้นหาประวัติวัดอรุณ" หรือ "ค้นในวิกิพีเดียเรื่องกรุงเทพมหานคร"', r: 5 },
     { n: 12, name: "ถามสภาพอากาศ ทุกที่ ล่วงหน้า 6 วัน", tab: "live", how: 'พูดว่า "อากาศที่เชียงใหม่พรุ่งนี้เป็นยังไง"', r: 1 },
     { n: 13, name: "ถามวันพระ วันหยุด ข้างขึ้นข้างแรม", tab: "live", how: 'พูดว่า "วันพระถัดไปวันไหน" หรือ "วันหยุดถัดไป"', r: 2 },
     { n: 14, name: "คำสั่งเสียง งานค้าง ไดอารี่ สรุปสัปดาห์", tab: "live", how: 'พูดว่า "เพิ่มงานซื้อนม"' },
@@ -1250,6 +1250,7 @@ ${jLines || "(ไม่มี)"}
     { n: 53, name: "คำบอกว่าพูดจบ \"ทราบแล้วเปลี่ยน\" ส่งคำพูดทันที", tab: "settings", sel: "#sEndWordRow", r: 3 },
     { n: 54, name: "นำข้อมูลเดิมกลับหลังติดตั้งแอปใหม่ (ไฟล์ข้อมูล N-assistant.json)", tab: "history", sel: "#importLabel", inside: true, r: 4,
       how: "ขั้นที่ 2 ตอนเปิดแอปครั้งแรก หรือ ประวัติ › นำเข้าไฟล์ JSON" },
+    { n: 55, name: "ค้นวิกิพีเดียในหน้าแชท (พิมพ์ว่า ค้นหา…)", tab: "chat", how: 'ในหน้าแชท พิมพ์ "ค้นหาในวิกิพีเดียเรื่องดาวอังคาร"', r: 5 },
   ];
   const FEAT_KEY = "nassistant.feat";
   const featPrefs = () => Object.assign({ num: true, outline: true }, lsGet(FEAT_KEY, {}));
