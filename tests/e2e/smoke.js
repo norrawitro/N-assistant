@@ -81,7 +81,7 @@ function traceDataFiles() {
       console.log("    data files now:", now);
       // What Android's media store did to them (scans, inserts, deletes) since the last change.
       if (/owner_package_name=NULL/.test(now) && !/owner_package_name=NULL/.test(lastDataFiles)) {
-        try { console.log("    media log:\n" + adb("logcat", "-d", "-v", "time").split(/\r?\n/).filter(l => /MediaProvider|MediaScanner|ModernMediaScanner|N-assistant|FuseDaemon|scan/i.test(l)).slice(-80).map(l => "      " + l).join("\n")); } catch {}
+        try { console.log("    media log:\n" + execFileSync("adb", ["logcat", "-d", "-v", "time", "-s", "MediaProvider", "ModernMediaScanner", "MediaScanner", "FuseDaemon", "DatabaseHelper"], { encoding: "utf8", maxBuffer: 64 << 20 }).split(/\r?\n/).slice(-80).map(l => "      " + l).join("\n")); } catch {}
       }
       lastDataFiles = now;
     }
