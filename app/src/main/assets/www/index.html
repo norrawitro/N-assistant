@@ -53,6 +53,7 @@ p{margin:0}
 /* tabs */
 /* Top bar: menu (old features) on the left, settings on the right */
 .topbar{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.topbar .title{flex:1;text-align:center}.topbar #refreshBtn{margin-right:-6px}
 .topbar .title{font:700 1.05rem var(--f-display);letter-spacing:.02em;border:0;background:transparent;color:var(--ink);padding:8px 12px;border-radius:10px;cursor:pointer}
 .icon-btn{width:44px;height:44px;display:grid;place-items:center;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:12px;cursor:pointer;font-size:1.25rem;line-height:1}
 .icon-btn svg{width:22px;height:22px}
@@ -207,11 +208,119 @@ code{font-family:var(--f-mono);font-size:.85em;background:var(--bg);padding:1px 
 .msg.note{align-self:center;background:var(--accent-soft);color:var(--ink);font-size:.85rem;border-radius:10px}
 .msg .t{display:block;font-size:.72rem;color:var(--muted);margin-top:4px}
 .msg.user .t{color:inherit;opacity:.7}
-.composer{display:flex;gap:8px;align-items:flex-end;position:sticky;bottom:env(safe-area-inset-bottom,0px);background:var(--bg);padding-block:8px}
+.composer{display:flex;gap:8px;align-items:flex-end;position:sticky;bottom:env(safe-area-inset-bottom,0px);background:var(--bg);padding-block:8px;z-index:6}
+.composer .btn{flex:none}
+.ai-pick{display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap;color:var(--muted);font-size:.85rem}
+.ai-pick select{max-width:min(78vw,420px);font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:6px 12px}
+.convo-search{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin-bottom:8px}
 .composer textarea{min-height:48px;flex:1;min-width:0}
 .suggest{display:flex;gap:6px;flex-wrap:wrap}
 .suggest button{border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:999px;padding:6px 12px;font:500 .82rem var(--f-body);cursor:pointer}
 input[type=password]{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+/* accessibility: big enough to press, visible focus */
+.btn,.seg button,.speeds button{min-height:44px}
+.link-btn{min-height:32px;padding:4px 6px}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+:root[data-theme="contrast"]{--bg:#000;--surface:#000;--ink:#fff;--muted:#e6e6e6;--line:#fff;--accent:#ffd400;--accent-ink:#000;--accent-soft:#332b00;--dusk:#9fd0ff;--dusk-soft:#001a33;--ok:#7dff9a;--warn:#ffb000;color-scheme:dark}
+:root[data-theme="contrast"] .card{border-width:2px}
+.user-hidden{display:none!important}
+/* long pages as a menu of sections */
+.sec-off{display:none!important}
+.sec-menu{gap:0;padding:8px 0}
+.sec-menu h2{padding:8px 16px 10px;margin:0}
+.sec-item{display:flex;align-items:center;gap:12px;width:100%;min-height:54px;padding:10px 16px;border:0;border-top:1px solid var(--line);background:transparent;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.sec-item:active{background:var(--line)}
+/* calendar */
+.cal-nav{justify-content:space-between;align-items:center;flex-wrap:nowrap}
+.cal-nav h2{margin:0;flex:1;text-align:center;font-size:1.1rem}
+.cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}
+.cal-wd{text-align:center;font-size:.75rem;color:var(--muted,#888);padding:2px 0}
+.cal-wd.sun{color:#d33}
+.cal-c{position:relative;min-height:52px;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--ink);font:inherit;padding:3px 2px;display:flex;flex-direction:column;align-items:center;gap:1px;cursor:pointer}
+.cal-c.out{opacity:.35}
+.cal-c.sun .cal-n{color:#d33}
+.cal-c.hol{background:rgba(220,40,40,.12)}
+.cal-c.hol .cal-n{color:#d33;font-weight:700}
+.cal-c.today{outline:2px solid var(--accent,#2a7);outline-offset:-2px}
+.cal-c.sel{background:var(--line)}
+.cal-n{font-size:1rem;line-height:1.2}
+.cal-tags{font-size:.62rem;line-height:1.1;text-align:center;color:var(--muted,#888);overflow:hidden;max-height:2.3em}
+.cal-holy{color:#c80;font-weight:700}
+.cal-mine{color:#36c}
+.cal-day{margin-top:10px}
+.cal-day ul{margin:6px 0 0;padding-left:20px}
+.cal-legend span{margin-right:10px}
+/* feature numbers and the red outline around new parts (test build) */
+.fnum{display:inline-block;width:max-content;flex:none;align-self:flex-start;margin:0 4px;padding:0 6px;border-radius:9px;background:#555;color:#fff;font:600 .7rem/1.5 system-ui,sans-serif;vertical-align:middle;letter-spacing:0}
+.live-switch{position:relative}
+.live-switch>.fnum{position:absolute;bottom:16%;left:50%;transform:translateX(-50%)}
+.live-switch>.fnum+.fnum{margin-left:1.6em}.live-switch>.fnum:has(+.fnum){margin-left:-1.6em}
+.is-new{outline:2px solid #e11 !important;outline-offset:2px;border-radius:10px}
+.is-new>.fnum,.is-new .fnum.own,.fnum.new{background:#e11}
+.feat-row{display:flex;align-items:center;gap:8px;width:100%;padding:9px 4px;border:0;border-top:1px solid var(--line);background:transparent;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.feat-row .fnum{min-width:34px;text-align:center}
+.feat-row .ft{flex:1}
+.feat-row .fw{font-size:.75rem;color:var(--muted,#888)}
+.feat-flash{animation:featFlash 1.6s ease 2}
+@keyframes featFlash{50%{box-shadow:0 0 0 6px rgba(230,20,20,.45)}}
+.sec-ic{width:28px;text-align:center;font-size:1.2rem}
+.sec-t{flex:1}
+.sec-go{color:var(--muted,#888);font-size:1.4rem}
+.sec-head{display:none;align-items:center;gap:12px}
+.panel.sec-open>.sec-head{display:flex}
+.panel.sec-open>.sec-menu{display:none}
+.panel:not(.sec-open)>.save-bar{display:none}
+.save-bar{position:sticky;bottom:0;z-index:5;background:var(--bg,var(--surface));padding:10px 0;flex-wrap:wrap;align-items:center;gap:10px;border-top:1px solid var(--line)}
+.save-bar .status{margin:0;flex:1 1 100%}
+.ai-row{flex-wrap:wrap}
+.ai-btns{display:flex;gap:6px;flex-wrap:wrap}
+.danger-btn{color:#c0392b}
+.kblist .kb-edit{font-size:.85rem}
+.kblist [data-edit][role="button"]{cursor:pointer}
+.tr-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px}
+.tr-bar select{max-width:40%}
+/* Live: answers as text only */
+.mute-btn[aria-pressed="true"]{background:var(--ink);color:var(--surface)}
+/* home page: each part fills one screen; features.js settles the scroll on whole screens (phones) */
+html.snap-live #p-live .live-hero{min-height:calc(100svh - var(--hero-top, 140px) - 20px);justify-content:center}
+html.snap-live #p-live>.card:not(.user-hidden){height:calc(100svh - 24px);box-sizing:border-box;margin-top:4px}
+html.snap-live #p-live .readcard .readbox{flex:1;height:auto;min-height:120px}
+html.snap-live #p-live #convoCard .convo{flex:1;max-height:none;min-height:0}
+@media (min-width:900px){.sec-menu,.sec-head,.save-bar{grid-column:1/-1}}
+/* tablet and landscape */
+@media (min-width:900px){
+  .wrap{max-width:1180px}
+  #p-live:not([hidden]){display:grid;grid-template-columns:minmax(340px,1fr) minmax(360px,1.2fr);gap:18px;align-items:start}
+  #p-live .live-hero{grid-column:1}
+  #p-live .readcard{grid-column:1}
+  #p-live #convoCard{grid-column:2;grid-row:1/span 2}
+  #p-settings:not([hidden]),#p-kb:not([hidden]){display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start}
+  #p-settings>.row,#p-settings>.status{grid-column:1/-1}
+}
+@media (orientation:landscape) and (max-height:500px){.clock .time{font-size:2rem}.clock{display:none}}
+/* driving mode */
+body.drive .topwrap,body.drive header.clock,body.drive #p-live>.card,body.drive #p-live .seg,body.drive #p-live label.ai-pick,body.drive #micInfo{display:none!important}
+body.drive .live-switch{width:min(78vw,340px);height:min(78vw,340px);font-size:2.2rem}
+body.drive .live-status{font-size:1.4rem}
+.drive-bar{display:flex;flex-direction:column;gap:12px;align-items:center;text-align:center}
+.drive-bar #driveLast{font-size:1.5rem;line-height:1.5;max-width:720px}
+.drive-bar .btn{font-size:1.2rem;padding:16px 28px}
+.offline-badge{align-self:center;padding:4px 12px;border-radius:999px;border:1px solid var(--ok);color:var(--ok);font-size:.8rem}
+/* lists */
+.todo{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.todo input{width:24px;height:24px;accent-color:var(--accent);flex:none}
+.todo span{flex:1;min-width:0;overflow-wrap:anywhere}
+.todo.done span{text-decoration:line-through;color:var(--muted)}
+.jitem{padding:8px 0;border-bottom:1px solid var(--line)}
+.jitem p{white-space:pre-wrap}
+.again{display:block;margin-top:4px}
+.again-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px}
+.again-row select{max-width:70vw}
+pre.log{white-space:pre-wrap;word-break:break-word;max-height:320px;overflow:auto;font:500 .75rem var(--f-mono);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px}
+/* first run */
+.onboard{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.6);display:grid;place-items:center;padding:20px}
+.onboard .ob{background:var(--surface);color:var(--ink);border-radius:18px;padding:22px;max-width:440px;width:100%;display:flex;flex-direction:column;gap:12px;box-shadow:0 20px 50px rgba(0,0,0,.5)}
+.onboard .row{justify-content:space-between}
 </style>
 </head>
 <body>
@@ -222,6 +331,9 @@ input[type=password]{width:100%;font:inherit;color:var(--ink);background:var(--b
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
       </button>
       <button class="title" id="viewTitle" type="button" aria-label="กลับหน้าแรก Live">Live</button>
+      <button class="icon-btn" id="refreshBtn" type="button" aria-label="เริ่มระบบแอปใหม่ (ข้อมูลไม่หาย)" title="เริ่มระบบแอปใหม่ (ข้อมูลไม่หาย)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
+      </button>
       <button class="icon-btn" id="settingsBtn" type="button" aria-label="ตั้งค่า">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
       </button>
@@ -233,6 +345,7 @@ input[type=password]{width:100%;font:inherit;color:var(--ink);background:var(--b
       <button role="menuitem" type="button" data-go="evening">เย็น</button>
       <button role="menuitem" type="button" data-go="chatlive">พิมพ์คุยกับผู้ช่วย</button>
       <button role="menuitem" type="button" data-go="remind">เตือน</button>
+      <button role="menuitem" type="button" data-go="calendar">ปฏิทิน (วันพระ วันหยุด)</button>
       <button role="menuitem" type="button" data-go="read">อ่านออกเสียง</button>
       <button role="menuitem" type="button" data-go="kb">คลังความรู้</button>
       <button role="menuitem" type="button" data-go="history">ประวัติ</button>
@@ -265,12 +378,30 @@ input[type=password]{width:100%;font:inherit;color:var(--ink);background:var(--b
       </button>
       <div class="seg" role="group" aria-label="วิธีตอบ">
         <button type="button" id="modeAi" aria-pressed="true">บอท + AI</button>
+        <button type="button" id="modeTr" aria-pressed="false">แปลภาษา</button>
         <button type="button" id="modeEcho" aria-pressed="false">พูดซ้ำ (ทดสอบ)</button>
+      </div>
+      <div class="tr-bar" id="trBar" hidden>
+        <label for="trFrom">ฟัง</label><select id="trFrom"></select>
+        <button type="button" class="btn small-btn" id="trSwap" aria-label="สลับภาษา">⇄</button>
+        <label for="trTo">แปลเป็น</label><select id="trTo"></select>
+        <p class="small muted" style="flex-basis:100%;margin:0">ปิดเสียงตอบ (🔇) เพื่อให้ไมค์ฟังต่อเนื่องตลอด คำแปลจะขึ้นเป็นข้อความ</p>
+      </div>
+      <label class="ai-pick" for="liveAi">AI ที่ใช้ตอบ <select id="liveAi"></select></label>
+      <div class="row" style="justify-content:center;gap:8px">
+        <button type="button" class="btn mute-btn" id="muteBtn" aria-pressed="false">🔊 ตอบด้วยเสียง</button>
+        <label class="btn" for="liveCam">📷 ถามจากภาพ</label><input type="file" id="liveCam" accept="image/*" capture="environment" hidden>
       </div>
       <p class="live-status" id="liveStatus">เปิด Live แล้วพูดภาษาไทย</p>
       <p class="status-light idle" id="statusLight" aria-live="polite">ว่าง</p>
       <p class="small muted mono" id="micInfo" aria-live="off"></p>
       <p class="live-partial" id="livePartial" aria-live="polite"></p>
+      <span class="offline-badge" id="offlineBadge" hidden>โหมดออฟไลน์: ไม่ส่งข้อมูลออกนอกเครื่อง</span>
+      <div class="drive-bar" id="driveBar" hidden>
+        <p id="driveLast" aria-live="polite">พูดได้เลย คำตอบจะอ่านออกเสียงและขึ้นตัวใหญ่ตรงนี้</p>
+        <button class="btn" id="driveExit" type="button">ออกจากโหมดขับรถ</button>
+      </div>
+      <button class="btn" id="driveBtn" type="button">🚗 โหมดขับรถ (ไม่ต้องดูจอ)</button>
     </div>
     <div class="card readcard">
       <h3>อ่านข้อความ</h3>
@@ -292,8 +423,9 @@ input[type=password]{width:100%;font:inherit;color:var(--ink);background:var(--b
       <div class="reader" id="reader" aria-live="off" hidden></div>
     </div>
     </div>
-    <div class="card">
+    <div class="card" id="convoCard">
       <div class="row" style="justify-content:space-between"><h3>บันทึกการสนทนา</h3><button class="link-btn" id="convoClear" type="button">ล้าง</button></div>
+      <input type="search" class="convo-search" id="convoSearch" placeholder="ค้นหาในบทสนทนา" aria-label="ค้นหาในบทสนทนา" autocomplete="off">
       <ol class="convo" id="convo" aria-live="polite"></ol>
 
       <p class="small muted">ที่จดจะลงในหน้าเช้าและหน้าเย็นของวันนั้น เก็บไว้ในเครื่องนี้เท่านั้น ไม่ส่งขึ้นที่ไหน</p>
@@ -306,13 +438,14 @@ input[type=password]{width:100%;font:inherit;color:var(--ink);background:var(--b
   <section class="panel" id="p-kb" role="tabpanel" hidden>
     <div class="card">
       <h2>คลังความรู้</h2>
-      <p class="small muted">ใส่ไฟล์ข้อความ (.md หรือ .txt) เรื่องอะไรก็ได้ เช่น ข้อมูลบ้าน รถ สุขภาพ งาน แล้วถามใน Live ได้เลย ถ้าคำถามตรงกับในคลัง บอทจะตอบทันทีโดยไม่ต้องรอ AI ถ้าไม่ตรงพอ จะส่งส่วนที่เกี่ยวข้องให้ AI ช่วยตอบ ทุกอย่างเก็บไว้ในเครื่องนี้เท่านั้น</p>
+      <p class="small muted">ใส่ไฟล์ข้อความ (.md, .txt, .csv) เอกสาร PDF หรือ Word (.docx) เรื่องอะไรก็ได้ เช่น ข้อมูลบ้าน รถ สุขภาพ งาน แล้วถามใน Live ได้เลย ถ้าคำถามตรงกับในคลัง บอทจะตอบทันทีโดยไม่ต้องรอ AI ถ้าไม่ตรงพอ จะส่งส่วนที่เกี่ยวข้องให้ AI ช่วยตอบ ทุกอย่างเก็บไว้ในเครื่องนี้เท่านั้น</p>
       <div class="row">
         <label class="btn primary" for="kbFile">นำเข้าไฟล์</label>
-        <input type="file" id="kbFile" accept=".md,.txt,.markdown,text/plain,text/markdown" multiple hidden>
+        <input type="file" id="kbFile" accept=".md,.txt,.markdown,.csv,.pdf,.docx,text/plain,text/markdown,text/csv,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple hidden>
         <button class="btn" id="kbNewBtn" type="button">พิมพ์เรื่องใหม่</button>
       </div>
       <div class="sec" id="kbNew" hidden>
+        <h3 id="kbNewTitle">พิมพ์เรื่องใหม่</h3>
         <div class="field"><label for="kbTitle">ชื่อเรื่อง</label><input type="text" id="kbTitle" placeholder="เช่น ข้อมูลบ้าน" autocomplete="off"></div>
         <div class="field"><label for="kbText">เนื้อหา</label><textarea id="kbText" rows="6" placeholder="ใช้ # หัวข้อ เพื่อแบ่งเป็นหัวข้อย่อยได้"></textarea></div>
         <div class="row"><button class="btn primary" id="kbSave" type="button">บันทึกเรื่องนี้</button><button class="btn" id="kbCancel" type="button">ยกเลิก</button></div>
@@ -320,11 +453,53 @@ input[type=password]{width:100%;font:inherit;color:var(--ink);background:var(--b
       <p class="status" id="kbStatus"></p>
     </div>
     <div class="card">
-      <div class="row"><input type="text" id="kbQuery" placeholder="ลองค้นในคลัง เช่น เบอร์ช่างแอร์" autocomplete="off" style="flex:1;min-width:0"><button class="btn" id="kbSearch" type="button">ค้น</button></div>
+      <div class="row"><input type="text" id="kbQuery" placeholder="ลองค้นในคลัง เช่น เบอร์ช่างแอร์" autocomplete="off" style="flex:1;min-width:0"><button class="btn" id="kbSearch" type="button">ค้น</button><button class="btn" id="semSearch" type="button">ค้นตามความหมาย</button></div>
       <div id="kbResults"></div>
     </div>
     <div class="card">
+      <h3>ค้นหาตามความหมาย</h3>
+      <p class="small muted">ใช้โมเดล embedding ใน Ollama บนเครื่องนี้ (เช่น nomic-embed-text หรือ bge-m3 ที่รองรับภาษาไทยดีกว่า) ทำดัชนีของคลังความรู้ ทำให้ Live หาเรื่องที่ความหมายใกล้กันได้แม้ใช้คำต่างกัน ไม่ส่งข้อมูลออกนอกเครื่อง สร้างใหม่ทุกครั้งที่เพิ่มเรื่องในคลัง</p>
+      <div class="field"><label for="sEmbedModel">โมเดล embedding</label><input type="text" id="sEmbedModel" placeholder="bge-m3" autocomplete="off" autocapitalize="off" spellcheck="false"><span class="hint">บันทึกด้วยปุ่ม "บันทึกการตั้งค่า" ในหน้าตั้งค่า หรือกดสร้างดัชนีซึ่งบันทึกให้ด้วย</span></div>
+      <div class="row"><button class="btn" id="semBuild" type="button">สร้างดัชนีความหมาย</button></div>
+      <p class="status" id="semStatus"></p>
+    </div>
+    <div class="card" id="imgCard">
+      <h3>วิเคราะห์ภาพ / อ่านข้อความจากภาพ</h3>
+      <p class="small muted">ถ่ายหรือเลือกรูป แล้วให้ AI อธิบายภาพหรืออ่านข้อความในภาพ ต้องใช้ AI ที่อ่านภาพได้ เช่น Claude, GPT-4o หรือ Ollama รุ่น qwen2.5vl / gemma3 / llava รูปจะถูกย่อแล้วส่งให้ AI ที่เลือกเท่านั้น</p>
+      <div class="row">
+        <label class="btn primary" for="imgCam">📷 ถ่ายภาพ</label><input type="file" id="imgCam" accept="image/*" capture="environment" hidden>
+        <label class="btn" for="imgPick">🖼️ เลือกรูป</label><input type="file" id="imgPick" accept="image/*" hidden>
+      </div>
+      <img id="imgPreview" alt="รูปที่เลือก" hidden style="max-width:100%;max-height:40vh;object-fit:contain;border-radius:var(--r);border:1px solid var(--line)">
+      <div class="field"><label for="imgTask">ต้องการ</label><select id="imgTask"><option value="describe">อธิบายภาพ</option><option value="ocr">อ่านข้อความในภาพ</option><option value="ask">ถามเอง</option></select></div>
+      <div class="field" id="imgQField" hidden><label for="imgQ">คำถามเกี่ยวกับภาพ</label><input type="text" id="imgQ" placeholder="เช่น ยานี้กินกี่เม็ด" autocomplete="off"></div>
+      <div class="field"><label for="imgAi">AI ที่ใช้</label><select id="imgAi"></select></div>
+      <div class="row"><button class="btn primary" id="imgBtn" type="button">วิเคราะห์ภาพ</button></div>
+      <p class="status" id="imgStatus"></p>
+      <textarea id="imgOut" rows="8" hidden aria-label="ผลการวิเคราะห์ภาพ"></textarea>
+      <div class="row" id="imgActions" hidden>
+        <button class="btn" id="imgToKb" type="button">เก็บลงคลังความรู้</button>
+        <button class="btn" id="imgCopy" type="button">คัดลอก</button>
+        <button class="btn" id="imgToRead" type="button">ส่งไปกล่องอ่าน/ถาม Live</button>
+      </div>
+    </div>
+    <div class="card">
+      <h3>ถอดเสียงจากไฟล์</h3>
+      <p class="small muted">เลือกไฟล์บันทึกเสียงยาว (ไม่เกิน 25 MB) แล้วส่งให้บริการถอดเสียงของผู้ให้บริการที่บันทึกไว้ (OpenAI ใช้ whisper-1, Groq ใช้ whisper-large-v3) ไฟล์เสียงถูกส่งออกไปยังผู้ให้บริการนั้น</p>
+      <div class="field"><label for="sSttProfile">ผู้ให้บริการ</label><select id="sSttProfile"></select></div>
+      <div class="field"><label for="sSttModel">โมเดลถอดเสียง</label><input type="text" id="sSttModel" value="whisper-1" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+      <div class="row"><button class="btn primary" id="sttBtn" type="button">เลือกไฟล์เสียงและถอดเสียง</button></div>
+      <p class="status" id="sttStatus"></p>
+      <textarea id="sttOut" rows="6" hidden aria-label="ข้อความที่ถอดได้"></textarea>
+      <div class="row" id="sttActions" hidden>
+        <button class="btn" id="sttToKb" type="button">เก็บลงคลังความรู้</button>
+        <button class="btn" id="sttToJournal" type="button">เก็บลงบันทึกประจำวัน</button>
+        <button class="btn" id="sttToRead" type="button">ส่งไปกล่องอ่าน/ถาม Live</button>
+      </div>
+    </div>
+    <div class="card">
       <h3>เรื่องในคลัง <span class="muted small" id="kbCount"></span></h3>
+      <p class="small muted">แตะชื่อเรื่องหรือปุ่ม "แก้ไข" เพื่อเปิดดูและแก้เนื้อหา ปุ่ม × คือลบ</p>
       <ol class="kblist" id="kbList"></ol>
     </div>
     <div class="card">
@@ -373,6 +548,12 @@ input[type=password]{width:100%;font:inherit;color:var(--ink);background:var(--b
       <p class="status" id="mStatus"></p>
     </div>
     <div class="card brief" id="briefCard"></div>
+    <div class="card">
+      <h3>สรุปตอนเช้าแบบอ่านออกเสียง</h3>
+      <p class="small muted">อากาศวันนี้ นัดในปฏิทิน การเตือน งานค้าง และเป้าหลักของแผน อ่านให้ฟังในครั้งเดียว พูดว่า "อ่านสรุปเช้า" ใน Live ก็ได้</p>
+      <div class="row"><button class="btn primary" id="morningReadBtn" type="button">อ่านสรุปเช้า</button></div>
+      <p class="small" id="morningStatus"></p>
+    </div>
   </section>
 
   <!-- EVENING -->
@@ -407,12 +588,23 @@ input[type=password]{width:100%;font:inherit;color:var(--ink);background:var(--b
       <p class="status" id="eStatus"></p>
       <div id="reflection" class="sec" hidden></div>
     </div>
+    <div class="card">
+      <h3>บันทึกประจำวัน (ไดอารี่)</h3>
+      <p class="small muted">พูดใน Live ว่า "บันทึกประจำวัน วันนี้…" หรือพิมพ์ที่นี่ เก็บในเครื่องนี้ และใช้ในสรุปรายสัปดาห์</p>
+      <textarea id="jText" rows="3" placeholder="วันนี้เป็นอย่างไรบ้าง"></textarea>
+      <div class="row"><button class="btn" id="jAdd" type="button">บันทึก</button></div>
+      <div id="jList"></div>
+    </div>
+    <div class="card">
+      <h3>สรุปรายสัปดาห์จาก AI</h3>
+      <p class="small muted">AI อ่านบันทึกเช้า/เย็น ไดอารี่ และงานที่ทำเสร็จของสัปดาห์นี้ แล้วสรุปให้ พูดว่า "สรุปสัปดาห์" ใน Live ได้ (จะอ่านให้ฟัง)</p>
+      <div class="row"><button class="btn dusk" id="weeklyBtn" type="button">สรุปสัปดาห์นี้</button></div>
+      <div id="weeklyOut" class="small"></div>
+    </div>
   </section>
 
   <!-- CHAT -->
   <section class="panel" id="p-chat" role="tabpanel" hidden>
-      </div>
-    </div>
     <div class="card">
       <h2>ผู้ช่วย AI</h2>
       <p class="muted small">พิมพ์ถามหรือสั่งงานได้เลย ผู้ช่วยรู้แผนวันนี้และการเตือนของคุณ ขอให้ตั้งเตือนได้ เช่น "เตือนฉันบ่าย 3 ให้โทรหาแม่"</p>
@@ -456,6 +648,12 @@ input[type=password]{width:100%;font:inherit;color:var(--ink);background:var(--b
     </div>
     <div class="hist" id="rList"></div>
     <div class="card">
+      <div class="row" style="justify-content:space-between"><h2>รายการงาน <span class="muted small" id="todoCount"></span></h2><button class="link-btn" id="todoClearDone" type="button">ลบงานที่เสร็จแล้ว</button></div>
+      <p class="small muted">พูดใน Live ว่า "เพิ่มงานซื้อนม" "งานค้างมีอะไรบ้าง" หรือ "ซื้อนมเสร็จแล้ว"</p>
+      <div class="row"><input type="text" id="todoText" placeholder="งานที่ต้องทำ" autocomplete="off" style="flex:1;min-width:0"><button class="btn primary" id="todoAdd" type="button">เพิ่ม</button></div>
+      <div id="todoList"></div>
+    </div>
+    <div class="card">
       <h2>เตือนตามสถานที่</h2>
       <p class="small" id="whereNow">-</p>
       <p class="small muted">ใช้ตำแหน่งจากแอป GPS-Tracker (ต้องเปิดบันทึกการเดินทางไว้) และสถานที่ที่ตั้งชื่อไว้ในนั้น การเตือนขึ้นตอนที่ GPS-Tracker จับพิกัดรอบถัดไป จึงอาจช้าตามความถี่ที่ตั้งไว้ในแอปนั้น</p>
@@ -473,6 +671,37 @@ input[type=password]{width:100%;font:inherit;color:var(--ink);background:var(--b
   </section>
 
   <!-- HISTORY -->
+  <!-- CALENDAR -->
+  <section class="panel" id="p-calendar" role="tabpanel" hidden>
+    <div class="card" id="calCard">
+      <div class="row cal-nav">
+        <button class="btn" id="calPrev" type="button" aria-label="เดือนก่อน">‹</button>
+        <h2><span id="calTitle">ปฏิทิน</span></h2>
+        <button class="btn" id="calNext" type="button" aria-label="เดือนถัดไป">›</button>
+      </div>
+      <div class="row" style="justify-content:center"><button class="btn" id="calToday" type="button">วันนี้</button></div>
+      <div class="cal-grid" id="calGrid" role="grid"></div>
+      <p class="small muted cal-legend"><span><b class="cal-holy">พระ</b> วันพระ</span><span><b style="color:#d33">แดง</b> วันหยุด</span><span><b class="cal-mine">●</b> วันของฉัน</span></p>
+      <div class="cal-day" id="calDay" aria-live="polite"></div>
+    </div>
+    <div class="card" id="calMonthCard">
+      <h3><span id="calMonthHead">วันสำคัญเดือนนี้</span></h3>
+      <ol class="kblist" id="calMonthList"></ol>
+      <p class="small muted">วันพระและวันหยุดทางพุทธศาสนาคำนวณจากปฏิทินจันทรคติไทยในเครื่อง ใช้ได้โดยไม่ต้องต่อเน็ต วันหยุดชดเชยเป็นการคาดตามหลักทั่วไป (วันหยุดตรงเสาร์หรืออาทิตย์ ชดเชยวันทำการถัดไป) ส่วนวันหยุดพิเศษที่ ครม. ประกาศเป็นปีๆ ให้เพิ่มเองด้านล่าง</p>
+    </div>
+    <div class="card" id="calMineCard">
+      <h3>เพิ่มวันของฉัน</h3>
+      <p class="small muted">เช่น วันหยุดพิเศษที่ ครม. ประกาศ วันเกิด วันครบรอบ หรือนัดสำคัญ จะขึ้นในปฏิทินและในสรุปตอนเช้า</p>
+      <div class="field"><label for="calMDate">วันที่</label><input type="date" id="calMDate"></div>
+      <div class="field"><label for="calMName">ชื่อ</label><input type="text" id="calMName" placeholder="เช่น วันหยุดพิเศษ, วันเกิดแม่"></div>
+      <label class="toggle"><input type="checkbox" id="calMHoliday"> เป็นวันหยุด (ขึ้นสีแดง)</label>
+      <label class="toggle"><input type="checkbox" id="calMYearly"> ทุกปี (เช่น วันเกิด)</label>
+      <div class="row"><button class="btn primary" id="calMAdd" type="button">เพิ่ม</button></div>
+      <p class="small" id="calMStatus"></p>
+      <ol class="kblist" id="calMineList"></ol>
+    </div>
+  </section>
+
   <section class="panel" id="p-history" role="tabpanel" hidden>
     <div class="card">
       <h2>ส่งออกข้อมูล</h2>
@@ -484,7 +713,7 @@ input[type=password]{width:100%;font:inherit;color:var(--ink);background:var(--b
       </div>
       <div class="row">
         <button class="btn" type="button" id="shareMd">แชร์บันทึกเป็นข้อความ</button>
-        <label class="btn" for="importFile">นำเข้าไฟล์ JSON</label>
+        <label class="btn" for="importFile" id="importLabel">นำเข้าไฟล์ JSON</label>
         <input type="file" id="importFile" accept="application/json,.json" hidden>
       </div>
       <p class="status" id="xStatus"></p>
@@ -564,6 +793,41 @@ input[type=password]{width:100%;font:inherit;color:var(--ink);background:var(--b
       <div class="field">
         <span class="label">เสียงบอกว่ากำลังฟัง (เสียงติ๊ดตอนไลฟ์เริ่มฟัง)</span>
         <button type="button" class="btn" id="liveTone" aria-pressed="false">เสียงบอกว่ากำลังฟัง: ปิด</button>
+      </div>
+      <label class="toggle" id="sLivePttRow"><input type="checkbox" id="sLivePtt" checked> ปุ่ม Live แบบ PTT: แตะครั้งแรกเปิด แตะอีกครั้งส่งคำพูดทันที (ไม่ต้องรอหยุดพูด) กดค้างเพื่อปิด Live</label>
+      <div class="field" id="sEndWordRow"><label for="sEndWord">คำบอกว่าพูดจบ (พูดคำนี้ท้ายประโยค แอปจะส่งทันทีโดยไม่ต้องรอเงียบ คำนี้ไม่ถูกส่งไปด้วย เว้นว่างเพื่อปิด)</label>
+        <input id="sEndWord" type="text" value="ทราบแล้วเปลี่ยน" autocomplete="off"></div>
+      <h3>ห้องและการฟัง</h3>
+      <div class="alarm-row">
+        <div class="field"><label for="sQuiet">หยุดพูดนานเท่าไรจึงถือว่าพูดจบ</label>
+          <select id="sQuiet"><option value="1200">1.2 วินาที (เร็ว)</option><option value="2000">2 วินาที (ปกติ)</option><option value="3000">3 วินาที</option><option value="4000">4 วินาที (พูดช้า/คิดนาน)</option></select></div>
+        <div class="field"><label for="sMargin">ความไวต่อเสียง</label>
+          <select id="sMargin"><option value="2">ไวมาก (ห้องเงียบ)</option><option value="4">ปกติ</option><option value="7">ไวน้อย (ห้องเสียงดัง)</option><option value="10">ไวน้อยมาก (ในรถ/ร้านอาหาร)</option></select></div>
+      </div>
+      <label class="toggle"><input type="checkbox" id="sOfflineSpeech"> ฟังเสียงแบบออฟไลน์ (Live และคำปลุก ใช้ชุดภาษาไทยในเครื่อง ต้องดาวน์โหลดภาษาไทยแบบออฟไลน์ใน Google ก่อน)</label>
+      <h3>เสียงของบอทและ AI</h3>
+      <div class="alarm-row">
+        <div class="field"><label for="sBotRate">ความเร็วเสียงบอท</label><select id="sBotRate"><option value="0">เท่ากับไลฟ์</option><option value="1">x1</option><option value="1.5">x1.5</option><option value="2">x2</option></select></div>
+        <div class="field"><label for="sBotPitch">ระดับเสียงบอท</label><select id="sBotPitch"><option value="0.8">ต่ำ</option><option value="1">ปกติ</option><option value="1.2">สูง</option></select></div>
+      </div>
+      <div class="alarm-row">
+        <div class="field"><label for="sAiRate">ความเร็วเสียง AI</label><select id="sAiRate"><option value="0">เท่ากับไลฟ์</option><option value="1">x1</option><option value="1.5">x1.5</option><option value="2">x2</option></select></div>
+        <div class="field"><label for="sAiPitch">ระดับเสียง AI</label><select id="sAiPitch"><option value="0.8">ต่ำ</option><option value="1">ปกติ</option><option value="1.2">สูง</option></select></div>
+      </div>
+      <div class="field"><label for="sVoice">เสียงพูดภาษาไทย</label><select id="sVoice"><option value="">เสียงไทยเริ่มต้นของเครื่อง</option></select>
+        <div class="row"><button class="btn" id="voiceLoad" type="button">ดูเสียงที่มีในเครื่อง</button><button class="btn" id="voiceTest" type="button">ทดสอบเสียงบอทและ AI</button></div>
+        <span class="hint" id="voiceStatus">ระหว่างที่ไลฟ์กำลังพูด แตะปุ่ม LIVE หรือกดปุ่มบนหูฟัง เพื่อหยุดพูดแล้วฟังทันที</span></div>
+      <div id="headsetBox">
+      <h3>หูฟัง</h3>
+      <p class="small muted">ตั้งไว้ล่วงหน้าได้เลย ไม่ต้องต่อหูฟังก่อน แอปจะใช้ค่าที่ตั้งไว้เองทุกครั้งที่ต่อหูฟัง (กดบันทึกด้านล่าง)</p>
+      <p class="small" id="headsetNow">ไม่ได้ต่อหูฟัง</p>
+      <label class="toggle"><input type="checkbox" id="sBtAuto"> ต่อหูฟัง Bluetooth แล้ว ใช้ไมค์และลำโพงของหูฟังเอง</label>
+      <label class="toggle"><input type="checkbox" id="sHeadsetLive"> ต่อหูฟังแล้ว เปิด Live ให้เอง</label>
+      <div class="field"><label for="sHeadsetBtn">กดปุ่มเล่น/หยุดบนหูฟัง</label>
+        <select id="sHeadsetBtn"><option value="live">เปิดหรือปิด Live</option><option value="mute">เปิดหรือปิดเสียงตอบ</option><option value="none">ไม่ทำอะไร</option></select>
+        <span class="hint">ขณะที่ไลฟ์กำลังพูด กดปุ่มบนหูฟังจะหยุดพูดแล้วฟังทันทีเสมอ</span></div>
+      <button type="button" class="btn" id="btMicBtn" aria-pressed="false">ไมค์หูฟัง Bluetooth: ปิด</button>
+      <p class="small muted" id="btStatus">ปุ่มนี้สลับไมค์ทันที (ต้องต่อหูฟังอยู่)</p>
       </div>
     </div>
     <div class="card">
@@ -695,6 +959,121 @@ input[type=password]{width:100%;font:inherit;color:var(--ink);background:var(--b
         </div>
       </div>
     </div>
+    <div class="card">
+      <h2>AI สำรองและบุคลิก</h2>
+      <div class="field">
+        <label for="sFallback">AI สำรอง</label>
+        <select id="sFallback"></select>
+        <span class="hint">ถ้า AI หลักตอบไม่สำเร็จ (เซิร์ฟเวอร์ปิด, key ผิด, ช้าเกิน) แอปจะถามซ้ำด้วยตัวนี้หนึ่งครั้งโดยอัตโนมัติ เลือกได้จาก AI ในเครื่อง, Claude และผู้ให้บริการที่บันทึกไว้</span>
+      </div>
+      <div class="field">
+        <label for="sPersona">คำแนะนำถึง AI ทุกครั้ง</label>
+        <textarea id="sPersona" rows="3" placeholder="เช่น เรียกฉันว่าพี่ ตอบสั้นที่สุด ใช้หน่วยเมตริก"></textarea>
+        <span class="hint">ส่งไปพร้อมทุกคำถาม (Live, แชท, แผนเช้า, สรุปเย็น) ไม่ใช้กับปุ่มทดสอบ AI</span>
+      </div>
+      <label class="toggle"><input type="checkbox" id="sStream" checked> แสดงคำตอบระหว่างที่ AI กำลังเขียน (streaming)</label>
+    </div>
+    <div class="card">
+      <h2>AI แยกตามงาน</h2>
+      <p class="small muted">เช่น ใช้ตัวเล็กที่เร็วสำหรับแชท และตัวใหญ่สำหรับแผนเช้าและสรุป Live ใช้ AI ที่เลือกในหน้า Live เสมอ</p>
+      <div class="field"><label for="tChat">แชทผู้ช่วย</label><select id="tChat"></select></div>
+      <div class="field"><label for="tBrief">แผนตอนเช้า</label><select id="tBrief"></select></div>
+      <div class="field"><label for="tReflection">สรุปตอนเย็น</label><select id="tReflection"></select></div>
+      <div class="field"><label for="tWeekly">สรุปรายสัปดาห์</label><select id="tWeekly"></select></div>
+    </div>
+    <div class="card">
+      <div class="row" style="justify-content:space-between"><h2>AI ทั้งหมด</h2><span class="row" style="gap:8px"><button class="btn primary small-btn" id="aiAdd" type="button">+ เพิ่ม AI</button><button class="link-btn" id="aiListRefresh" type="button">รีเฟรช</button></span></div>
+      <p class="small muted">ทดสอบทีละตัวว่าตอบได้ไหม ใช้กี่วินาที และกี่ token เพื่อเปรียบเทียบ กด "แก้ไข" เพื่อเปลี่ยนชื่อ ที่อยู่ token หรือโมเดล</p>
+      <div class="hist" id="aiList"></div>
+    </div>
+    <div class="card" id="aiEditCard" hidden>
+      <h2 id="aeTitle">เพิ่ม AI</h2>
+      <p class="small muted">ผู้ให้บริการที่ใช้รูปแบบเดียวกับ OpenAI (OpenAI, OpenRouter, Groq, Gemini, Typhoon ฯลฯ) token เก็บแบบเข้ารหัสในเครื่องนี้เท่านั้น</p>
+      <div class="field"><label for="aeName">ชื่อที่แสดง (ผู้ใช้ / บัญชี)</label><input type="text" id="aeName" placeholder="เช่น OpenRouter ของฉัน" autocomplete="off"></div>
+      <div class="field"><label for="aePreset">ผู้ให้บริการ</label><select id="aePreset"></select></div>
+      <div class="field"><label for="aeUrl">ที่อยู่ API</label><input type="text" inputmode="url" id="aeUrl" placeholder="https://api.openai.com/v1" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+      <div class="field"><label for="aeKey">Token / API key</label>
+        <div class="row"><input type="password" id="aeKey" placeholder="sk-…" autocomplete="off" autocapitalize="off" spellcheck="false" style="flex:1;min-width:0"><button class="btn" id="aeShowKey" type="button">แสดง</button></div></div>
+      <div class="field"><label for="aeModel">ชื่อโมเดล</label><input type="text" id="aeModel" placeholder="เช่น gpt-4o-mini" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+      <label class="toggle"><input type="checkbox" id="aeMain"> ใช้เป็น AI หลัก</label>
+      <div class="row"><button class="btn primary" id="aeSave" type="button">บันทึก AI</button><button class="btn" id="aeCancel" type="button">ยกเลิก</button><button class="btn danger-btn" id="aeDel" type="button" hidden>ลบ AI นี้</button></div>
+      <p class="status" id="aeStatus"></p>
+    </div>
+    <div class="card">
+      <h2>จัดการโมเดล Ollama</h2>
+      <p class="small muted">ดู ดาวน์โหลด และลบโมเดลใน Ollama ของเครื่องนี้ โดยไม่ต้องพิมพ์ใน Termux (Ollama ต้องเปิดอยู่)</p>
+      <div class="row"><button class="btn" id="olRefresh" type="button">ดูโมเดลในเครื่อง</button></div>
+      <div class="hist" id="olList"></div>
+      <div class="row"><input type="text" id="olPull" placeholder="ชื่อโมเดล เช่น qwen3.5:4b หรือ bge-m3" autocomplete="off" autocapitalize="off" spellcheck="false" style="flex:1;min-width:0"><button class="btn" id="olPullBtn" type="button">ดาวน์โหลด</button></div>
+      <p class="status" id="olStatus"></p>
+    </div>
+    <div class="card">
+      <h2>หน้าตาแอป</h2>
+      <div class="field">
+        <label for="sTheme">ธีม</label>
+        <select id="sTheme">
+          <option value="auto">ตามเครื่อง</option>
+          <option value="light">สว่าง</option>
+          <option value="dark">มืด</option>
+          <option value="contrast">คอนทราสต์สูง (อ่านง่าย)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="sFont">ขนาดตัวอักษร</label>
+        <select id="sFont">
+          <option value="90">เล็ก</option>
+          <option value="100">ปกติ</option>
+          <option value="115">ใหญ่</option>
+          <option value="130">ใหญ่มาก</option>
+          <option value="150">ใหญ่ที่สุด</option>
+        </select>
+      </div>
+      <h3>หน้าแรก (Live) แสดงอะไรบ้าง</h3>
+      <label class="toggle"><input type="checkbox" id="lc_mode" checked> ปุ่มเลือกวิธีตอบ (บอท + AI / พูดซ้ำ)</label>
+      <label class="toggle"><input type="checkbox" id="lc_pick" checked> ช่องเลือก AI</label>
+      <label class="toggle"><input type="checkbox" id="lc_light" checked> ไฟสถานะ</label>
+      <label class="toggle"><input type="checkbox" id="lc_mic" checked> ระดับเสียงไมค์</label>
+      <label class="toggle"><input type="checkbox" id="lc_read" checked> กล่องอ่านข้อความ</label>
+      <label class="toggle"><input type="checkbox" id="lc_convo" checked> บันทึกการสนทนา</label>
+    </div>
+    <div class="card">
+      <h2>สรุปตอนเช้า</h2>
+      <div class="field"><label for="sWeatherPlace">เมืองสำหรับสภาพอากาศ</label><input type="text" id="sWeatherPlace" placeholder="เช่น กรุงเทพมหานคร, เชียงใหม่" autocomplete="off"><span class="hint">ข้อมูลจาก Open-Meteo (ฟรี ไม่ต้องสมัคร) ส่งไปเฉพาะชื่อเมือง</span></div>
+      <label class="toggle"><input type="checkbox" id="sMorningRead"> อ่านสรุปเช้าให้ฟังหลังกดหยุดเสียงปลุก</label>
+      <label class="toggle"><input type="checkbox" id="sMorningCal" checked> บอกวันพระ วันหยุด และวันของฉันในสรุปเช้า</label>
+      <div class="row"><button class="btn" id="calPerm" type="button">ให้อ่านนัดในปฏิทินของเครื่อง</button></div>
+      <p class="small muted" id="calStatus"></p>
+    </div>
+    <div class="card">
+      <h2>ความเป็นส่วนตัวและข้อมูล</h2>
+      <label class="toggle"><input type="checkbox" id="sOffline"> โหมดออฟไลน์: ไม่ส่งข้อมูลออกนอกเครื่อง</label>
+      <span class="hint">ใช้ได้เฉพาะ AI ในเครื่อง ไม่ค้นเว็บ ไม่ดูสภาพอากาศ ไม่ตรวจอัปเดต และฟังเสียงแบบออฟไลน์</span>
+      <div class="field"><button type="button" class="btn" id="lockBtn" aria-pressed="false">ล็อกแอปด้วยลายนิ้วมือ/รหัสเครื่อง: ปิด</button><span class="hint" id="lockStatus"></span></div>
+      <div class="field"><label for="sMemDays">อายุคำตอบที่จำไว้</label>
+        <select id="sMemDays"><option value="0">จำตลอดไป</option><option value="30">ลืมเมื่อไม่ได้ใช้ 30 วัน</option><option value="90">ลืมเมื่อไม่ได้ใช้ 90 วัน</option><option value="180">ลืมเมื่อไม่ได้ใช้ 180 วัน</option><option value="365">ลืมเมื่อไม่ได้ใช้ 1 ปี</option></select>
+        <div class="row"><button class="btn" id="memPrune" type="button">ลบความจำเก่าตอนนี้</button></div><span class="hint" id="memPruneStatus"></span></div>
+      <h3>ข้อมูลที่แอปเก็บไว้</h3>
+      <div class="row"><button class="btn" id="dataShow" type="button">ดูข้อมูลทั้งหมดในเครื่องนี้</button></div>
+      <div id="dataBox" hidden>
+        <div class="hist" id="dataList"></div>
+        <p class="small muted">ก่อนลบ ควรส่งออก JSON เก็บไว้ที่หน้า ประวัติ → ส่งออกข้อมูล</p>
+        <div class="field"><label for="wipeConfirm">ลบทุกอย่างในแอป: พิมพ์คำว่า ลบทั้งหมด</label><input type="text" id="wipeConfirm" autocomplete="off"></div>
+        <label class="toggle"><input type="checkbox" id="wipeFiles"> ลบไฟล์ใน Documents/N-assistant ด้วย (ไฟล์สำรอง ความจำ.md ข้อมูล N-assistant.json)</label>
+        <div class="row"><button class="btn" id="wipeBtn" type="button" disabled style="border-color:var(--warn);color:var(--warn)">ลบข้อมูลทั้งหมด (ย้อนกลับไม่ได้)</button></div>
+      </div>
+      <h3>บันทึกข้อผิดพลาด</h3>
+      <p class="small muted">เก็บในเครื่องเท่านั้น ส่งให้ผู้พัฒนาเองได้ด้วยปุ่มแชร์</p>
+      <div class="row"><button class="btn" id="errShow" type="button">ดู</button><button class="btn" id="errShare" type="button">ส่ง log</button><button class="btn" id="errClear" type="button">ล้าง</button></div>
+      <pre class="log" id="errLog" hidden></pre>
+    </div>
+    <div class="card" id="featCard">
+      <h2>ฟีเจอร์ทั้งหมด <span class="muted small" id="featCount"></span></h2>
+      <p class="small muted">ทุกฟีเจอร์มีเลขประจำ (#) ที่ไม่เปลี่ยน แจ้งปัญหาด้วยเลขนี้ได้ เช่น "แก้ฟีเจอร์ #5" แตะชื่อเพื่อไปที่ฟีเจอร์นั้น</p>
+      <label class="toggle"><input type="checkbox" id="featNum"> แสดงเลขฟีเจอร์ในหน้าต่างๆ</label>
+      <label class="toggle" id="featOutlineRow"><input type="checkbox" id="featOutline"> แสดงกรอบแดงรอบส่วนที่ปรับปรุงใหม่ (เฉพาะตัวทดสอบ)</label>
+      <div class="row"><button type="button" class="btn" id="featOnlyNew" aria-pressed="false">ดูเฉพาะที่ใหม่</button></div>
+      <div id="featList"></div>
+    </div>
     <div class="row"><button class="btn primary" id="sSaveBtn" type="button">บันทึกการตั้งค่า</button></div>
     <p class="status" id="sStatus"></p>
     <div class="card">
@@ -736,9 +1115,22 @@ input[type=password]{width:100%;font:inherit;color:var(--ink);background:var(--b
   <button class="btn" id="ringStop" type="button">หยุดเสียงและเริ่มเลย</button>
 </div>
 
+<div class="onboard" id="onboard" hidden role="dialog" aria-modal="true" aria-labelledby="obTitle">
+  <div class="ob">
+    <span class="small muted" id="obStep"></span>
+    <h2 id="obTitle"></h2>
+    <p id="obText"></p>
+    <button class="btn primary" id="obGo" type="button"></button>
+    <div class="row"><button class="link-btn" id="obSkip" type="button">ข้ามขั้นนี้</button><button class="link-btn" id="obClose" type="button">ปิด ตั้งค่าเองภายหลัง</button></div>
+  </div>
+</div>
+
 <script src="kb.js"></script>
 <script src="faq.js"></script>
 <script src="bot.js"></script>
+<script src="cmds.js"></script>
+<script src="cal.js"></script>
 <script src="app.js"></script>
+<script src="features.js"></script>
 </body>
 </html>

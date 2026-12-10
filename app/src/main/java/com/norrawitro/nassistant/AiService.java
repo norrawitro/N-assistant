@@ -84,6 +84,12 @@ public class AiService extends Service {
     public IBinder onBind(Intent intent) { return null; }
 
     @Override
+    public void onCreate() {
+        super.onCreate();
+        CrashLog.install(this);
+    }
+
+    @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         ensureChannels(this);
         Notification n = new Notification.Builder(this, CH_WORK)
@@ -146,6 +152,8 @@ public class AiService extends Service {
         r.put("date", job.optString("date"));
         r.put("prepared", job.optBoolean("prepared"));
         r.put("at", System.currentTimeMillis());
+        if (job.has("question")) r.put("question", job.optString("question"));
+        if (job.optBoolean("fromNotification")) r.put("fromNotification", true);
         return r;
     }
 
@@ -182,13 +190,24 @@ public class AiService extends Service {
         if (body == null) return failure(job, "ไม่มีข้อความที่จะส่งให้ AI");
         JSONObject headers = job.optJSONObject("headers");
 
+        // Streaming: the answer is passed to the page piece by piece while it is written (Live and chat only).
+        boolean stream = job.optBoolean("stream") && !"githubmd".equals(format);
+        final String jobId = job.optString("id");
+        if (stream) body.put("stream", true);
         String[] resp;
         try {
-            resp = post(url, headers, body);
+            resp = stream ? postStream(url, headers, body, format, jobId) : post(url, headers, body);
+            // A provider that does not stream: ask once more the plain way.
+            if (stream && "400".equals(resp[0]) && resp[1].toLowerCase(Locale.ROOT).contains("stream")) {
+                body.remove("stream");
+                if ("ollama".equals(format)) body.put("stream", false);
+                stream = false;
+                resp = post(url, headers, body);
+            }
             // Some Ollama models have no thinking switch and reject "think"; ask again without it.
             if ("ollama".equals(format) && "400".equals(resp[0]) && resp[1].toLowerCase(Locale.ROOT).contains("think")) {
                 body.remove("think");
-                resp = post(url, headers, body);
+                resp = stream ? postStream(url, headers, body, format, jobId) : post(url, headers, body);
             }
         } catch (ConnectException e) {
             if (!local) return failure(job, "ต่อ " + u.getHost() + " ไม่ได้ (เซิร์ฟเวอร์ไม่ตอบรับ) ตรวจว่าเซิร์ฟเวอร์เปิดอยู่ และที่อยู่ถูกต้อง"
@@ -199,7 +218,7 @@ public class AiService extends Service {
             resp = null;
             for (int i = 0; i < 15 && resp == null; i++) {
                 Thread.sleep(2000);
-                try { resp = post(url, headers, body); } catch (ConnectException again) { /* not up yet */ }
+                try { resp = stream ? postStream(url, headers, body, format, jobId) : post(url, headers, body); } catch (ConnectException again) { /* not up yet */ }
                 catch (SocketTimeoutException slow) { return failure(job, "AI ใช้เวลานานเกินไป ลองใหม่อีกครั้ง หรือเลือกโมเดลที่เล็กลง"); }
             }
             if (resp == null) return failure(job, "สั่ง Termux เปิด Ollama แล้วแต่ยังติดต่อไม่ได้ ตรวจว่าตั้ง allow-external-apps=true ใน Termux แล้ว และติดตั้ง Ollama ไว้แล้ว (ดูขั้นตอนในตั้งค่า)");
@@ -215,6 +234,16 @@ public class AiService extends Service {
         }
 
         int status = Integer.parseInt(resp[0]);
+        if (stream && status < 400) {
+            // postStream already joined the pieces: [status, text, tokens]
+            if (resp[1].trim().isEmpty()) return failure(job, "AI ไม่ได้ส่งคำตอบกลับมา ลองใหม่อีกครั้ง");
+            JSONObject r = base(job);
+            r.put("ok", true);
+            r.put("text", resp[1]);
+            if (resp.length > 2 && resp[2] != null && !resp[2].isEmpty()) r.put("tokens", Integer.parseInt(resp[2]));
+            r.put("streamed", true);
+            return r;
+        }
         JSONObject data;
         try { data = new JSONObject(resp[1]); } catch (Exception e) { data = new JSONObject(); }
         if (status >= 400) {
@@ -255,7 +284,86 @@ public class AiService extends Service {
         JSONObject r = base(job);
         r.put("ok", true);
         r.put("text", text);
+        // Tokens written in the answer, as each provider reports them (for comparing models).
+        int tokens = -1;
+        if ("claude".equals(format) && data.optJSONObject("usage") != null) tokens = data.optJSONObject("usage").optInt("output_tokens", -1);
+        else if ("openai".equals(format) && data.optJSONObject("usage") != null) tokens = data.optJSONObject("usage").optInt("completion_tokens", -1);
+        else if ("ollama".equals(format)) tokens = data.optInt("eval_count", -1);
+        if (tokens >= 0) r.put("tokens", tokens);
         return r;
+    }
+
+    /**
+     * Sends a streaming request and joins the answer. Ollama streams one JSON object per line; OpenAI-compatible
+     * servers and Claude stream "data: {...}" lines. The joined text so far goes to the page about 3 times a second.
+     * Returns [status, text, tokens] on success, or [status, errorBody] for an error status.
+     */
+    private static String[] postStream(String url, JSONObject headers, JSONObject body, String format, String jobId) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setConnectTimeout(8000);
+        c.setReadTimeout(10 * 60 * 1000);
+        c.setRequestMethod("POST");
+        c.setDoOutput(true);
+        c.setRequestProperty("Content-Type", "application/json");
+        c.setRequestProperty("Accept", "ollama".equals(format) ? "application/x-ndjson" : "text/event-stream");
+        if (headers != null) {
+            for (Iterator<String> it = headers.keys(); it.hasNext(); ) {
+                String k = it.next();
+                c.setRequestProperty(k, headers.optString(k));
+            }
+        }
+        try (OutputStream os = c.getOutputStream()) {
+            os.write(body.toString().getBytes(StandardCharsets.UTF_8));
+        }
+        int status = c.getResponseCode();
+        if (status >= 400) {
+            InputStream err = c.getErrorStream();
+            return new String[]{String.valueOf(status), err == null ? "" : new String(readAll(err), StandardCharsets.UTF_8)};
+        }
+        StringBuilder out = new StringBuilder();
+        int tokens = -1;
+        long lastSent = 0;
+        try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                line = line.trim();
+                if (line.isEmpty()) continue;
+                String json = line;
+                if (!"ollama".equals(format)) {
+                    if (!line.startsWith("data:")) continue;
+                    json = line.substring(5).trim();
+                    if ("[DONE]".equals(json)) break;
+                }
+                JSONObject o;
+                try { o = new JSONObject(json); } catch (Exception e) { continue; }
+                if ("ollama".equals(format)) {
+                    JSONObject m = o.optJSONObject("message");
+                    if (m != null) out.append(m.optString("content"));
+                    if (o.optBoolean("done")) { tokens = o.optInt("eval_count", tokens); }
+                    if (o.has("error")) throw new java.io.IOException(o.optString("error"));
+                } else if ("claude".equals(format)) {
+                    String type = o.optString("type");
+                    if ("content_block_delta".equals(type)) {
+                        JSONObject d = o.optJSONObject("delta");
+                        if (d != null && "text_delta".equals(d.optString("type"))) out.append(d.optString("text"));
+                    } else if ("message_delta".equals(type) && o.optJSONObject("usage") != null) {
+                        tokens = o.optJSONObject("usage").optInt("output_tokens", tokens);
+                    } else if ("error".equals(type)) {
+                        JSONObject e = o.optJSONObject("error");
+                        throw new java.io.IOException(e == null ? "stream error" : e.optString("message"));
+                    }
+                } else {
+                    JSONArray ch = o.optJSONArray("choices");
+                    JSONObject first = ch == null ? null : ch.optJSONObject(0);
+                    JSONObject d = first == null ? null : first.optJSONObject("delta");
+                    if (d != null && !d.isNull("content")) out.append(d.optString("content"));
+                    if (o.optJSONObject("usage") != null) tokens = o.optJSONObject("usage").optInt("completion_tokens", tokens);
+                }
+                long now = System.currentTimeMillis();
+                if (now - lastSent > 300) { lastSent = now; MainActivity.partial(jobId, out.toString()); }
+            }
+        }
+        return new String[]{String.valueOf(status), out.toString(), tokens >= 0 ? String.valueOf(tokens) : ""};
     }
 
     /** Names the models Ollama does have, so the owner knows what to pick (or that one must be downloaded first). */
@@ -376,6 +484,11 @@ public class AiService extends Service {
     private void notifyDone(JSONObject res) {
         boolean ok = res.optBoolean("ok");
         String kind = res.optString("kind");
+        if ("translate".equals(kind)) return; // a translation is only useful while the person is looking
+        if ("image".equals(kind)) {
+            notifyText(this, ok ? "วิเคราะห์ภาพเสร็จแล้ว" : "วิเคราะห์ภาพไม่สำเร็จ", ok ? replyPreview(res.optString("text")) : res.optString("error"));
+            return;
+        }
         boolean evening = "reflection".equals(kind);
         boolean live = "live".equals(kind);
         boolean chat = "chat".equals(kind) || live;
@@ -383,17 +496,55 @@ public class AiService extends Service {
                 ? (chat ? "ผู้ช่วยตอบแล้ว" : evening ? "สรุปวันนี้พร้อมแล้ว" : (res.optBoolean("prepared") ? "เตรียมแผนวันนี้ไว้ให้แล้ว" : "แผนวันนี้พร้อมแล้ว"))
                 : "AI ทำงานไม่สำเร็จ";
         String text = ok ? (chat ? replyPreview(res.optString("text")) : "แตะเพื่อเปิดดู") : res.optString("error");
-        Notification n = new Notification.Builder(this, CH_DONE)
+        Notification.Builder b = new Notification.Builder(this, CH_DONE)
                 .setSmallIcon(R.drawable.ic_launcher_foreground)
                 .setContentTitle(title)
                 .setContentText(text)
-                .setStyle(new Notification.BigTextStyle().bigText(text))
                 .setAutoCancel(true)
-                .setContentIntent(openApp(this, live ? "live" : chat ? "chat" : evening ? "evening" : "morning"))
-                .build();
+                .setContentIntent(openApp(this, live ? "live" : chat ? "chat" : evening ? "evening" : "morning"));
+        if (chat && Build.VERSION.SDK_INT >= 28) {
+            // A conversation-style notification with a reply box: the watch (Wear OS) and Android Auto show it
+            // and let the person answer by voice; the answer goes to the AI as a new question.
+            android.app.Person me = new android.app.Person.Builder().setName("ฉัน").build();
+            android.app.Person ai = new android.app.Person.Builder().setName("N-assistant").build();
+            Notification.MessagingStyle ms = new Notification.MessagingStyle(me);
+            String q = res.optString("question", "");
+            if (!q.isEmpty()) ms.addMessage(q, res.optLong("at") - 1, me);
+            ms.addMessage(text, res.optLong("at", System.currentTimeMillis()), ai);
+            b.setStyle(ms).setCategory(Notification.CATEGORY_MESSAGE);
+            b.addAction(replyAction(this));
+        } else {
+            b.setStyle(new Notification.BigTextStyle().bigText(text));
+        }
         try {
-            getSystemService(NotificationManager.class).notify(NOTIF_DONE, n);
+            getSystemService(NotificationManager.class).notify(NOTIF_DONE, b.build());
         } catch (SecurityException ignored) {}
+    }
+
+    static Notification.Action replyAction(Context c) {
+        android.app.RemoteInput ri = new android.app.RemoteInput.Builder(ReplyReceiver.KEY_TEXT).setLabel("ถาม AI ต่อ").build();
+        Intent i = new Intent(c, ReplyReceiver.class);
+        PendingIntent pi = PendingIntent.getBroadcast(c, 4500, i,
+                PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0));
+        Notification.Action.Builder ab = new Notification.Action.Builder(
+                android.graphics.drawable.Icon.createWithResource(c, R.drawable.ic_launcher_foreground), "ถาม AI ต่อ", pi)
+                .addRemoteInput(ri);
+        if (Build.VERSION.SDK_INT >= 28) ab.setSemanticAction(Notification.Action.SEMANTIC_ACTION_REPLY);
+        if (Build.VERSION.SDK_INT >= 29) ab.setContextual(false);
+        return ab.build();
+    }
+
+    /** A plain notification in the "done" channel (used by the notification reply). */
+    static void notifyText(Context c, String title, String text) {
+        ensureChannels(c);
+        Notification n = new Notification.Builder(c, CH_DONE)
+                .setSmallIcon(R.drawable.ic_launcher_foreground)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setAutoCancel(true)
+                .setContentIntent(openApp(c, "chat"))
+                .build();
+        try { c.getSystemService(NotificationManager.class).notify(NOTIF_DONE, n); } catch (SecurityException ignored) {}
     }
 
     /** First line of the assistant's reply, for the notification. */

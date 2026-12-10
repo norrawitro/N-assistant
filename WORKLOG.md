@@ -956,3 +956,264 @@ Nothing below is built. Pick one at a time when there is quota again.
   ■ หยุด stops Live's reading (`stopReading`).
 - With Live off, the read-aloud service still reads as before (background, screen off).
 - Tested in a browser with a mocked bridge: Live stays on and the Live reader is called. Not tested on a real phone yet.
+
+## 2026-12-05: model switch on Live, fallback AI, prod/beta builds, chat card fix
+
+- Live has "AI ที่ใช้ตอบ": one list of AI in the app (Ollama in the phone, Claude when a key is set, every saved
+  provider, the GitHub MD file). Picking one saves it at once and notes the change in the conversation log.
+- Settings → "AI สำรองและบุคลิก": a fallback AI asked once, with the same question, when the main AI fails (server
+  down, wrong key, no answer); the log says why and which AI answered. "คำแนะนำถึง AI ทุกครั้ง" is sent at the top of
+  every prompt (Live, chat, morning plan, evening summary), not with the AI test.
+- Every AI answer in the log and in the chat shows how many seconds it took and which AI answered ("(สำรอง)" for the
+  fallback). Kept in memory only: an answer that arrives after the app was closed shows no time.
+- Search box in "บันทึกการสนทนา". Settings → "หน้าตาแอป": light / dark / follow the phone, and four text sizes.
+- Web sources: an article under another name now fits when the whole question appears at the start of its intro
+  ("พระเจ้าตากสิน" finds "ตากสินมหาราช"). The rule moved to `NKb.relevant` so it is tested.
+- Fixed: two stray `</div>` after `<section id="p-chat">` closed the page wrapper, so the chat card and its text box
+  were drawn on every page (over the read-aloud buttons on Live) and the later pages sat outside the wrapper.
+- Build flavors: `prod` (as before: package com.norrawitro.nassistant, OTA from releases) and `beta`
+  (com.norrawitro.nassistant.test, "N-assistant Test", its own GPS-Tracker permission name so it installs next to prod
+  and GPS-Tracker, update check off). CI builds prodRelease for the release and betaDebug as a separate artifact that
+  is never attached to a release, and runs `node --test tests/`.
+- Tests: `tests/` (bot rules, knowledge base, web-article matching, FAQ, index.html structure), 15 pass.
+- Tested on an Android 15 emulator with a mock Ollama: switch from Live, fallback from a broken provider to Ollama
+  (note, answer, "(สำรอง)", persona text reached the server), chat timing, search, theme and text size, beta update
+  check off, prod update check on, prod and beta installed side by side. Not tested: real AI servers, voice
+  (the emulator has no microphone), GPS-Tracker events, a real phone.
+
+## 2026-12-05: the rest of the 50 ideas (to-dos, journal, morning summary, streaming, lock, widget, ...)
+- Productivity: to-do list, evening journal, weekly AI summary; voice commands for them (`cmds.js`, tested).
+- AI: replies stream while they are written (Ollama/OpenAI/Claude), token counts, AI per task, AI list with a test
+  button, Ollama model manager (list/pull/delete), "ask again with another AI", offline mode (local AI only, no web).
+- Knowledge: PDF and DOCX import (pdf.js, mammoth), semantic search with an embedding model, answers show their
+  source, memories unused for N days are pruned, transcription of audio files through an OpenAI-style server.
+- Morning summary (weather from Open-Meteo, calendar, reminders, to-dos), read aloud after the alarm.
+- Live: driving mode, silence and noise margin settings, voice/rate/pitch, Bluetooth mic, headset button,
+  tap to interrupt, keep screen on.
+- Android: home widget (next reminder + Live button), reply to an answer from the notification (works on Wear OS
+  and Android Auto), lock with fingerprint/screen lock, keys stored encrypted (Android Keystore), error log.
+- Setup and privacy: first-run steps, permission explanations, data page and "delete everything".
+- Look: high-contrast theme, 150% text, tablet layout, home cards can be hidden.
+- New code lives in `features.js` and talks to `app.js` through `window.NApp` and its hooks.
+- CI: the test build is now a release build; on main it is published as pre-release `beta-v1.0.N`, which only the
+  test build updates from. New `e2e` job runs `tests/e2e/smoke.js` on an emulator (does not block the release).
+- Tests: 25 unit tests pass; emulator test 20/20 (mock Ollama). Not tested: real AI, voice, Bluetooth, biometrics,
+  widget on a home screen, Wear OS/Auto, real transcription, real weather and calendar, a real phone.
+
+## 2026-12-07: fixes from testing N-assistant Test (10 items)
+The tester's list, fixed in three phases. Each phase is added here when it is done.
+
+Phase 1:
+- 1. The internet is used only when asked: Live looks things up on the web (Wikipedia and the sites in Settings)
+  only when the sentence has a search word (ค้นหา, ค้น, หาข้อมูล, ช่วยหา, ลองหา, เสิร์ช, search, ในเน็ต ...).
+  The search word is removed before searching. Without one, the bot or the AI answers by itself.
+  "ค้นในคลังความรู้" stays in the app. (`NCmds.wantsWeb`, `NCmds.webQuery`, tested.)
+- 7. Live mute button (🔊/🔇): answers are shown as text only. Nothing is synthesized or played, and the microphone
+  is never closed for an answer, so the next sentence is heard at once. Driving mode turns it off.
+  (`LiveVoice.setReplyMuted`, bridge `liveSetMuted`.)
+- 2. Headset settings can be chosen in advance: use the Bluetooth headset's mic when it connects, start Live when
+  a headset connects, and what the headset button does (Live on/off, mute on/off, nothing). The app watches
+  headsets connecting (AudioDeviceCallback -> `audioDevice` event) and applies them.
+- 9. Weather for any place and up to 6 days ahead ("อากาศที่เชียงใหม่พรุ่งนี้", "ขอนแก่นมะรืนนี้ร้อนไหม"),
+  from Open-Meteo without the word ค้นหา. No place named: the morning-summary place, else it asks which place.
+  MCP is not used: the Android app cannot call MCP servers. (`NCmds.weather`, tested.)
+- Live can listen in another language (`liveSetLanguages`), and the native "echo" mode is now only "echo"
+  (prepares translation mode).
+
+Phase 2:
+- 5. Settings and the knowledge page are now menus: only the section names are listed (with an icon), a tap opens
+  one section, the "‹ ตั้งค่า" button or Android Back returns to the list. Settings has 12 sections (the AI list
+  and the main AI connection are separate entries); the save button stays at the bottom of every section.
+  Built from the existing cards by their headings in `features.js` (`SECTIONS`, `N.openSection`), so no card was
+  moved in index.html. A card that matches no section would show up under "อื่นๆ" (the e2e test checks none does).
+- 6. Home page: each part (Live, reading box, conversation) is one screen high, and after a swipe the page settles
+  on the next screen in that direction, never half-way. Done in JS (`settle()`), not CSS scroll-snap: scroll-snap
+  got stuck when the Live screen is taller than the display (translation bar, small phones). Inside a taller
+  Live screen it scrolls freely. Phones only (tablet layout and driving mode unchanged).
+- 3. AI list: every AI has Test and Edit, saved providers also Delete, and "+ เพิ่ม AI" opens a form: display
+  name, provider preset, API address, token (hidden, show button), model name, "use as main AI". Built-in AIs
+  (on-device, Claude, GitHub MD) open the main AI settings instead.
+- 4. Knowledge: each entry has "แก้ไข" (or tap its title) to open and edit its title and text; it keeps its id.
+  Semantic search ignores entries that changed since the index was built.
+
+Phase 3:
+- 8. Translation mode in Live ("แปลภาษา"): pick the language heard and the language to show (16 languages, swap
+  button). The microphone listens in the first language; each sentence goes to the chosen AI with a
+  translate-only prompt (no persona) and the translation appears (and is spoken in that language unless muted).
+  With replies muted the microphone stays open all the time. Translations never raise a notification.
+- 10. Pictures: a new section in the knowledge page takes a photo (camera app through the FileProvider; the app
+  declares no camera permission, so none is asked) or picks one, shrinks it to 1600 px JPEG and asks the AI to
+  describe it, read all its text, or answer a typed question. Result: copy, save to the knowledge base, or send
+  to the reading box. Live also has "📷 ถามจากภาพ": take a photo and the AI describes it in the conversation.
+  Works with Claude, OpenAI-style providers and Ollama vision models; not with the GitHub MD channel. Thai text
+  in photos needs a vision AI (ML Kit's offline text recognition has no Thai).
+
+Tests: 27 unit tests pass (new: weather sentences, search words). Emulator test (`tests/e2e/smoke.js`, mock
+Ollama that also answers translation and picture requests) 30/30, including one check per item above; the
+weather check used the real Open-Meteo service. Swipes on the home page were also checked by hand on the
+emulator (normal and translation mode, down and up).
+Not tested: a real headset (Bluetooth or wired), real microphone and speech, a real camera photo, a real vision
+or translation AI, a real phone.
+
+## 2026-12-07: round 2: calendar, feature numbers, red outline around new parts
+
+Request: the owner listed 3 items ("เริ่มทำเลย"). Also fixed CI: unit tests ran as `node --test tests/`, which Node 26 rejects, so runs 87-89 built no APK. Fixed in c57014e (`tests/*.test.js`).
+
+### What was built
+- **Calendar (feature #15-17, new page "ปฏิทิน" in the menu):**
+  - **Month grid:**
+    - shows วันพระ ("พระ"), holidays in red, and the user's own days;
+    - tap a day to see its Thai lunar date (e.g. แรม 13 ค่ำ เดือน 12) and what the day is;
+    - a list of the month's important days.
+  - **`cal.js` (new, pure, tested in Node):** works offline.
+    - **Thai lunar calendar:** the year types (athikamat/athikawan) for 1914-2157 come from the python `holidays` library (MIT), from the published Thai lunar calendar.
+    - **วันพระ:** 8 and 15 waxing, 8 waning, and the last day of each month.
+    - **Buddhist holidays:** มาฆบูชา, วิสาขบูชา, อาสาฬหบูชา, เข้าพรรษา, ออกพรรษา, ลอยกระทง, อัฏฐมีบูชา.
+    - **Fixed holidays.**
+    - **Estimated substitution days:** a holiday on a weekend gives the next working day off.
+    - **Checked against published dates:** มาฆบูชา/วิสาขบูชา/อาสาฬหบูชา 2023-2027 all match.
+  - **"วันของฉัน":** the user adds special cabinet holidays, birthdays and similar days (once or every year), shown as holidays if ticked.
+  - **Voice/typed questions (feature #13):** "วันพระถัดไปวันไหน", "พรุ่งนี้วันพระไหม", "วันหยุดถัดไป" (with long weekends), "วันหยุดเดือนนี้", "วันนี้ขึ้นกี่ค่ำ", "วันมาฆบูชาปีนี้วันไหน".
+  - **Morning summary (feature #26, setting `sMorningCal`, on by default):** the lunar date, วันพระ today or tomorrow, named days today or tomorrow, and the next holiday within 14 days.
+- **Feature numbers (#48):**
+  - Every feature has a fixed number. The 49 features are listed in `FEATURES` in features.js; new ones go at the end and numbers never change.
+  - A small "#N" sits on each feature's card/button and on the section menu rows.
+  - "ตั้งค่า › รายการฟีเจอร์ทั้งหมด" lists all of them with where they are; tapping one goes there and flashes it. Numbers can be hidden.
+- **Red outline (#49, test build only, version ending in "-test"):**
+  - Features changed in rounds not yet checked on a phone (`NEW_ROUNDS = [1, 2]`: the 10 fixes and this round) get a red outline. So do their section rows, their menu entry and the gear button.
+  - It can be turned off in the feature list.
+  - When the tester has checked a round, remove it from `NEW_ROUNDS`.
+
+### Not done / limits
+- **Special cabinet holidays** (วันหยุดพิเศษ) can't be computed; the user adds them. Substitution days are an estimate and are marked "คาดการณ์".
+- **The phone's calendar** is still read only for today's appointments in the morning summary (unchanged).
+
+### Checks
+- Unit tests: 31/31. New `tests/cal.test.js` checks the Buddhist holidays 2023-2027 against published dates, the วันพระ of Dec 2026, that every lunar month has 4 holy days, substitution days and the Thai calendar questions.
+- Emulator e2e (debug test build, mock Ollama): 34/34, including 4 new checks:
+  - the calendar page;
+  - "วันพระถัดไปวันไหน" answered as "วันพระถัดไป วันพุธที่ 9 ธันวาคม 2569 มะรืนนี้ ตรงกับแรม 15 ค่ำ เดือน 12";
+  - adding and deleting my own day;
+  - feature numbers, the outline toggle, and jumping to feature #15.
+- **Found by e2e and fixed:** the #1 and #4 badges each took a row of their own and made the Live screen taller than the display, which broke the home page snapping. They now sit inside the Live button and the AI picker.
+- **Not tested:** a real phone.
+
+## 2026-12-08: round 3: push-to-talk Live button, web search while the AI is busy, CI emulator test fixed
+
+Request: the owner asked to finish the app (CI e2e still had 3 failing checks) and to make the Live button work like push-to-talk: first tap opens Live, a tap after speaking sends what was said, a long press turns Live off. Later in the same round: a refresh button that restarts the app without losing data, and the end word "ทราบแล้วเปลี่ยน".
+
+### What was built
+- **Push-to-talk Live button (feature #50, setting #51 `sLivePtt`, on by default):**
+  - First tap: Live opens and listens, as before.
+  - Tap while listening: sends what was said at once, without waiting for the pause. Native `LiveVoice.sendNow()` calls `SpeechRecognizer.stopListening()`, which (Android docs) makes the recognizer treat the speech so far as finished and deliver it in `onResults`. If no result comes within 2.5 s, the last partial text is sent.
+  - Tap with nothing heard yet: Live stays on and says "ยังไม่ได้ยินคำพูด…".
+  - Tap while Live is speaking: stops the voice and listens (barge-in, unchanged).
+  - Long press (600 ms): turns Live off, with a short vibration.
+  - The button shows "แตะ = ส่ง · กดค้าง = ปิด" while listening. With the setting off, a tap turns Live off as before.
+  - New bridge method `Android.liveSendNow()`.
+- **End word "ทราบแล้วเปลี่ยน" (feature #53, setting `sEndWord`):** the owner found that room noise keeps the silence check from knowing when they have finished. Saying the end word (like a radio "over") sends what came before it at once; the word itself is not sent. Spaces are ignored when matching ("ทราบแล้ว เปลี่ยน" counts). Native `LiveVoice` watches partial results and, on the word, finishes the phrase with `stopListening()`; the page (`NCmds.endWord`) also drops it. Empty setting turns it off.
+- **Refresh button (feature #52, top bar ⟳):** asks first, then stops Live and reading aloud and restarts the screen (`Activity.recreate()`, new bridge method `Android.restartApp()`). Nothing is deleted: the page's storage, settings, keys, reminders and pending AI answers stay and load again. Only a form being typed and not saved is lost (the question says so). A note "เริ่มระบบแอปใหม่แล้ว ข้อมูลอยู่ครบ" goes into the conversation afterwards.
+- **Bug fixed: "ค้นหา…" while the AI was still answering went to the AI queue and skipped the web** (`wantsWeb && !liveJob`). Now the web always goes first; if no site has the answer and the AI is still busy, the question waits for the AI's current answer.
+
+### CI emulator test (3 failures in run 91), causes and fixes
+- **run-as on the release build:** `run-as` works only for debuggable apps. The CI emulator image is `google_apis` (userdebug), where `adb root` works, so the test switches adbd to root at the start (before forwarding ports, since it restarts adbd) and reads the file from `/data/data/…` when run-as is refused.
+- **"asked the AI before searching the web":** two causes.
+  - A real app bug (above): on the slower CI emulator the AI was still busy with the previous answer, so the search skipped the web.
+  - The check itself: it judged by time (no AI request within 1.5 s), but when the sites answer quickly the AI is rightly asked within a second. It also took a late AI answer to the question before as the answer to the search.
+  - The check now reads a web trace (`NApp.webTrace()`: the sites tried and what came after) and only counts an AI answer whose question is the search.
+- **Home snap on a small screen:** on a small screen the Live screen is taller than the display and scrolls freely by design, so the test scrolled inside it and nothing snapped. The test now starts from the end of the Live screen, waits up to 6 s for the snap, and also checks that the page stays put inside the tall Live screen.
+
+### Checks
+- Unit tests: 32/32 (new `tests/live.test.js` for the end word).
+- Emulator e2e: 38/38 on the local emulator at 1080x2400, at 720x1280, and at 320x640 (the CI size, where the Live screen is taller than the display). New checks:
+  - R3-1 push-to-talk;
+  - R3-2 search while the AI is busy;
+  - R3-3 refresh keeps all data (to-dos, settings, conversation, same number of stored keys);
+  - R3-4 end word.
+- CI run 93 (release-signed test build 1.0.93 on the CI emulator): e2e 38/38, the first fully green e2e since the job was added.
+- An earlier local run had 13 timeouts after driving mode. The cause was the emulator, not the app: it had run for 2 days (load average 34, system_server watchdog stalls, many ANRs of Google apps and none of ours). Clean after a cold boot. The test now prints what is on screen when the page stops answering.
+- **Not tested:** a real phone and a real microphone. The tap-to-send and the end word are driven through the same code paths, but not with real speech.
+
+## 2026-12-08: checks before sending an APK
+
+Request: the owner asked to write down the mistakes that reached the phone, so the app is tested against them before it is sent.
+
+- New `CHECK-BEFORE-SENDING.md` (in Thai): 10 past mistakes, the date of each, and how to check for it. Phone-only checks are listed apart and must be reported as not done.
+- New `tests/before-send.sh <new.apk> <last sent apk>`: 8 checks on an emulator. Checks the package, that the file name has the version, the release key, that it is not a debug build, a newer versionCode, an update over the last sent APK, a start without a crash, and no duplicated data files in Documents/N-assistant.
+- Tried on a debug APK: refused by 6 checks. On 1.0.93 over 1.0.92: 7 pass; check 8 fails because of a real open bug (noted, not fixed yet).
+- Open bugs found today (noted, not fixed):
+  - The phone said "package conflicts with an existing package" for 1.0.93. All CI test APKs share the release key and the package name, so the phone probably has a test app signed with another key. Waiting for the installed version.
+  - The data copy `Documents/N-assistant/ข้อมูล N-assistant.json` is saved with MIME text/markdown. Android names it `…json.md`, so the lookup never finds it and every save makes a new "(N)" file (45 on the emulator). The copy is also never read back after a reinstall. Until this is fixed, the data lives only inside the app.
+- CI run 94 e2e had failed at the emulator download ("Premature EOF"). After a rerun it passed 38/38.
+
+## 2026-12-09: round 4, the data copy on the phone
+
+Request: the owner asked whether what they write is kept on the phone or only in the app, then said to go on ("ทำงานต่อเลย").
+
+**What was wrong (found on the emulator, 45 files):**
+- `writeTextFile` saved every file as `text/markdown`. Android gives a file the extension of its type, so `ข้อมูล N-assistant.json` became `ข้อมูล N-assistant.json.md`. The lookup by name never found it again, so every save made a new `(N)` copy, and `readDataFile` never found anything to restore.
+- Checked on the emulator: after `pm clear` the file's `owner_package_name` becomes NULL, and the app can no longer see or write it. Android's guidance is the same for a reinstall ([Scope Storage Myths](https://medium.com/androiddevelopers/scope-storage-myths-ca6a97d7ff37)): documents an app made before it was uninstalled can only be opened again through the system file picker (ACTION_OPEN_DOCUMENT). So an automatic restore after a reinstall is not possible; the owner has to choose the file once.
+
+**Fix:**
+- The MIME type follows the extension (`.json` → `application/json`).
+- The app remembers its data file's address (content URI), so it finds the file again even when Android named it `ข้อมูล N-assistant (1).json`.
+- Old copies made by the bug that this install owns are deleted after each save. The file just written is always kept. A first version of this clean-up deleted the new `(1)` file after a data clear; the e2e caught it.
+- `readDataFile` uses the remembered address first, then the exact name, then the newest old misnamed copy.
+- First run has a new step 2, "เคยใช้แอปนี้มาก่อนไหม". Its button opens the file picker to choose the old data file; it is skipped when the app already has data. Feature #54, round 4 (red outline).
+- The JSON import also takes the app's own data file (the raw store), not only an export.
+
+**Checks:**
+- Unit tests: 32/32.
+- Emulator e2e: 41/41, after a cold boot. The first run timed out at the start because the emulator had been up for 1.5 days (load 20, system ANRs). Three new checks:
+  - R4-1: two saves leave one file, with the right name and the latest change.
+  - R4-2: after clearing the app's data, two saves give a file with the latest change, the number of files does not grow, and the app reads its own file.
+  - R4-3: after a clear with no file, first run shows the restore step, and importing the saved file brings the to-dos back.
+- **Not tested:** a real phone, and the system file picker itself (e2e calls the import directly).
+
+## 2026-12-10: R4-1/R4-2 failed on GitHub (Android 14) but passed on Lenovo (Android 15)
+
+- GitHub's e2e left `ข้อมูล N-assistant (1).json` in R4-1. A trace after each check showed the app's own file losing its owner (`owner_package_name=NULL`) during the first tests, with no adb command at that time.
+- The media store log said why: `PACKAGE_DATA_CLEARED` … `Orphaned 1 items belonging to com.norrawitro.nassistant.test`. This is the `pm clear` from the start of the e2e. The just-booted emulator was busy scanning (22 s), handled the clear late, and took away the file the restarted app had already made.
+- On Android 14 by hand (Lenovo), saves and the refresh button kept the owner. So this is test timing, not an app bug. On a phone, files are taken away only by a data clear or reinstall, which round 4 handles.
+- Fix (test only): `clearAppData()` waits for the media store to finish the clear before the app starts. The e2e also prints the data files and their owner whenever they change, plus the media store log when one loses its owner.
+- The Android 14 emulator made on Lenovo for this was deleted (drive C was down to 3.7 GB free); its system image (4.2 GB) is kept.
+- Added row 12 to CHECK-BEFORE-SENDING.md.
+
+
+## 2026-12-11: round 5, internet search and Wikipedia did not work
+
+Report from the tester: "ฟังก์ชันค้นหาข้อมูลในอินเทอร์เน็ตไม่ทำงาน AI ตอบว่าค้นไม่ได้ ค้นวิกิพีเดียไม่ได้ เวอร์ชันก่อนทำได้". The user said to fix it.
+
+### Causes found (measured, not guessed)
+1. **Wikipedia refused the app.** Since 2026 Wikimedia limits apps whose User-Agent has no URL or email. The app sent `N-assistant/1.0 (personal assistant app)`.
+   - Measured with 25 requests in a row: that User-Agent got 10 × 200 and then 15 × 429 (Too Many Requests).
+   - With `N-assistant/1.0 (https://github.com/norrawitro/N-assistant)` all 25 got 200.
+   - Phones often share one public address, so a phone could hit the limit at once. The app swallowed the error and asked the AI instead.
+2. **"วิกิพีเดีย" was not a search word.** Since round 1 only search words use the internet. "วิกิพีเดียเรื่อง…", "หาในวิกิพีเดีย…" and "ขอข้อมูลจากอินเทอร์เน็ต…" went straight to the AI.
+3. **"วิกิพีเดีย" stayed in the looked-up words.** "ค้นหาในวิกิพีเดียเรื่องช้างเอเชีย" looked up "วิกิพีเดีย ช้างเอเชีย" and found "ช้างอารีนา", which did not fit.
+4. **Names were cut apart.** The query cleaning removed หา inside words: "กรุงเทพมหานคร" became "กรุงเทพม นคร" and "มหาราช" became "ม ราช".
+5. **The AI did not know the app had searched.** It got the sentence "ค้นหา…" with no note, so it answered that it cannot search the internet. The chat page never searched at all.
+
+### Changes
+- **MainActivity:**
+  - the User-Agent is now `WEB_AGENT`, with the repo URL;
+  - `webSearch` reports `error` (`net`, `busy` for 429, `http N`).
+- **cmds.js:**
+  - search words now include วิกิ / วิกิพีเดีย / wiki and "จากอินเทอร์เน็ต";
+  - `webQuery` removes the source ("ในวิกิพีเดีย", "จากเน็ต" …), the asking words, and leading or trailing question words;
+  - a bare "หา" is removed only at the start of a phrase.
+- **kb.js:** STOP keeps หา inside มหา-, หาด and หาร.
+- **app.js (Live):**
+  - looks up the cleaned words without cleaning them again;
+  - when nothing fits, the bot says why: not found / no internet / Wikipedia busy;
+  - the AI gets the whole sentence plus a note: "แอปค้นให้แล้ว ผลคือ … ห้ามตอบว่าค้นอินเทอร์เน็ตไม่ได้". This also works for questions queued while the AI was busy.
+- **app.js (chat page):** a search word looks the question up on Wikipedia first. The AI gets the article (or the note) in its prompt.
+- **features.js:** #11 is marked round 5, and new #55 is the chat page search.
+
+### Checks
+- Replayed 16 typical phrases through cmds.js and kb.js against the live Wikipedia API with the new User-Agent: 16/16 found the right article. Before, 3 found the wrong one and 3 never reached the web.
+- New e2e checks:
+  - R5-1: the Wikipedia phrase answers from Wikipedia;
+  - R5-2: when nothing is found, the bot gives the reason and the AI prompt carries the note;
+  - R5-3: the chat page looks things up first.
+- The mock AI now logs the web part of the prompt.
