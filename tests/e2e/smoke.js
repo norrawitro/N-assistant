@@ -563,14 +563,14 @@ async function clearAppData() {
   });
 
   // ---------- round 5 (2026-12-11): web search and Wikipedia ----------
-  const lastConvo = q => evaluate(`(() => { const c = JSON.parse(localStorage.getItem("nLiveConvo") || "[]"); const i = c.map(m => m.text).lastIndexOf(${JSON.stringify(q)}); return i < 0 ? [] : c.slice(i + 1).map(m => ({ who: m.who, src: m.src || "", text: m.text.slice(0, 120) })); })()`);
+  const repliesAfter = q => evaluate(`(() => { const c = JSON.parse(localStorage.getItem("nLiveConvo") || "[]"); const i = c.map(m => m.text).lastIndexOf(${JSON.stringify(q)}); return i < 0 ? [] : c.slice(i + 1).map(m => ({ who: m.who, src: m.src || "", text: m.text.slice(0, 120) })); })()`);
   await check("R5-1. 'ค้นหาในวิกิพีเดียเรื่อง…' looks up the name only and Wikipedia answers", async () => {
     await evaluate(`NApp.showTab("live"); NApp.setLiveMode("ai"); true`);
     await sleep(3000);
     const said = "ค้นหาในวิกิพีเดียเรื่องกรุงเทพมหานคร";
     await type(said);
     const tr = await until(`(() => { const t = NApp.webTrace().filter(w => /กรุงเทพ/.test(w.q)).pop(); return t && t.then ? t : null; })()`, 40000);
-    console.log("    web trace:", JSON.stringify(tr), "· replies:", JSON.stringify(await lastConvo(said)));
+    console.log("    web trace:", JSON.stringify(tr), "· replies:", JSON.stringify(await repliesAfter(said)));
     assert(tr.q === "กรุงเทพมหานคร", "the looked-up words were not just the name: " + tr.q);
     if ((tr.errors || []).length && tr.errors.every(e => e === "net" || e === "timeout")) { console.log("    (this emulator has no internet: the found-article part is not checked)"); return; }
     assert(tr.then === "web:วิกิพีเดีย", "Wikipedia did not answer: " + JSON.stringify(tr));
@@ -583,8 +583,8 @@ async function clearAppData() {
     const tr = await until(`(() => { const t = NApp.webTrace().filter(w => /ฟหกด/.test(w.q)).pop(); return t && t.then ? t : null; })()`, 40000);
     assert(/^ai/.test(tr.then) && tr.why, "no reason given: " + JSON.stringify(tr));
     const ask = await until(() => requests().slice(before).find(r => r.path === "/api/chat" && /ฟหกด/.test(r.web || "")) || null, 30000).catch(() => null);
-    console.log("    why:", tr.why, "· replies:", JSON.stringify(await lastConvo(said)), "· AI was told:", ask && ask.web);
-    assert((await lastConvo(said)).some(m => m.who === "bot" && m.text.includes(tr.why)), "the bot did not say why");
+    console.log("    why:", tr.why, "· replies:", JSON.stringify(await repliesAfter(said)), "· AI was told:", ask && ask.web);
+    assert((await repliesAfter(said)).some(m => m.who === "bot" && m.text.includes(tr.why)), "the bot did not say why");
     assert(ask, "the AI prompt did not say the app already searched");
   });
   await check("R5-3. chat page: a search word looks it up on Wikipedia before the AI answers", async () => {
