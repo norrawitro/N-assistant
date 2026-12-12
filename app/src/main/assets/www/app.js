@@ -894,12 +894,45 @@
     const w = where || readWhere();
     const gps = A && A.gpsTrackerInstalled ? A.gpsTrackerInstalled() : false;
     if (!gps) return "ยังไม่พบแอป GPS-Tracker ในเครื่องนี้";
-    if (!w || !w.at) return "ยังไม่ได้รับตำแหน่งจาก GPS-Tracker เปิดบันทึกการเดินทางใน GPS-Tracker แล้วรอรอบจับพิกัดถัดไป";
+    if (!w || !w.at) return "ยังไม่ได้รับตำแหน่งจาก GPS-Tracker เปิดบันทึกการเดินทางใน GPS-Tracker แล้วรอรอบจับพิกัดถัดไป หรือกด อ่านไฟล์จาก GPS-Tracker";
     if (w.type === "stopped") return `GPS-Tracker หยุดบันทึกแล้ว (${ago(w.at)}) จึงไม่รู้ตำแหน่งตอนนี้`;
-    return w.place ? `ตอนนี้อยู่ที่ ${w.place}${w.since ? ` ตั้งแต่ ${hhmm(new Date(w.since))}` : ""} (ข้อมูล ${ago(w.at)})` : `ตอนนี้ไม่ได้อยู่ในสถานที่ที่ตั้งชื่อไว้ (ข้อมูล ${ago(w.at)})`;
+    const src = w.source === "file" ? " จากไฟล์ของ GPS-Tracker" : "";
+    const km = w.today && w.today.km ? ` วันนี้เดินทางรวม ${w.today.km} กม.` : "";
+    return (w.place ? `ตอนนี้อยู่ที่ ${w.place}${w.since ? ` ตั้งแต่ ${hhmm(new Date(w.since))}` : ""} (ข้อมูล${src} ${ago(w.at)})` : `ตอนนี้ไม่ได้อยู่ในสถานที่ที่ตั้งชื่อไว้ (ข้อมูล${src} ${ago(w.at)})`) + km;
   }
+  // GPS-Tracker's plain files (Documents/GPS-Track), read through a folder the owner picks once.
+  function trkText(f) {
+    if (!f || !f.folder) return null;
+    if (!f.ok) return f.error === "noshare" || f.error === "empty"
+      ? "เลือกโฟลเดอร์แล้ว แต่ยังไม่พบไฟล์ของ GPS-Tracker ในนั้น ต้องเลือกโฟลเดอร์ Documents/GPS-Track และใช้ GPS-Tracker รุ่นที่เขียนไฟล์ share (เปิดบันทึกการเดินทางสักรอบ)"
+      : "อ่านไฟล์ของ GPS-Tracker ไม่ได้ ลองกดเลือกโฟลเดอร์อีกครั้ง";
+    const parts = [];
+    if (f.now && f.now.at) parts.push(`ตำแหน่งล่าสุด ${ago(f.now.at)}`);
+    parts.push(`สถานที่ ${(f.places || []).length} แห่ง`);
+    if (f.today && f.today.rows) parts.push(`วันนี้ ${f.today.rows} จุด${f.today.km ? ` ${f.today.km} กม.` : ""}`);
+    return "อ่านไฟล์ของ GPS-Tracker ได้แล้ว: " + parts.join(", ");
+  }
+  function renderTrk(f) {
+    if (f === undefined) { try { f = A && A.trackerFiles ? JSON.parse(A.trackerFiles()) : null; } catch { f = null; } }
+    const t = trkText(f);
+    if (t) $("trkStatus").textContent = t;
+    $("trkForget").hidden = !(f && f.folder);
+    $("trkPick").textContent = f && f.folder ? "เลือกโฟลเดอร์ GPS-Track ใหม่" : "อ่านไฟล์จาก GPS-Tracker";
+  }
+  $("trkPick").addEventListener("click", () => {
+    if (!A || !A.pickTrackerFolder) { $("trkStatus").textContent = "แอปรุ่นนี้ยังอ่านไฟล์ไม่ได้"; return; }
+    $("trkStatus").textContent = "เลือกโฟลเดอร์ Documents/GPS-Track แล้วกด ใช้โฟลเดอร์นี้ / อนุญาต";
+    A.pickTrackerFolder();
+  });
+  $("trkForget").addEventListener("click", () => {
+    if (A && A.forgetTrackerFolder) A.forgetTrackerFolder();
+    $("trkStatus").textContent = "เลิกอ่านไฟล์ของ GPS-Tracker แล้ว";
+    renderTrk(); readWhere(); renderPlaceRules();
+  });
+  handlers.trackerFiles = f => { renderTrk(f); readWhere(); renderPlaceRules(); };
   function renderPlaceRules() {
     $("whereNow").textContent = whereText();
+    if (!renderPlaceRules.trk) { renderPlaceRules.trk = true; renderTrk(); }
     const dl = $("prPlaces"); dl.textContent = "";
     for (const n of (where && where.places) || []) { const o = document.createElement("option"); o.value = n; dl.appendChild(o); }
     const box = $("prList"), list = placeRules();

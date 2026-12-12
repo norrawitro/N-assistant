@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Declared by GPS-Tracker too (same key), so either app can be installed first. Only prod declares it:
+         the beta installs next to prod and must not declare the same permission a second time. -->
+    <permission
+        android:name="com.norrawitro.gpstracker.permission.PLACE_EVENTS"
+        android:label="รับเหตุการณ์เข้าออกสถานที่จาก GPS-Tracker"
+        android:protectionLevel="signature" />
+</manifest>
