@@ -2,12 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Arrive / leave events from GPS-Tracker. Declared in both apps; only apps signed with the same key get it. -->
-    <permission
-        android:name="${placeEventsPermission}"
-        android:label="รับเหตุการณ์เข้าออกสถานที่จาก GPS-Tracker"
-        android:protectionLevel="signature" />
-    <uses-permission android:name="${placeEventsPermission}" />
+    <!-- Arrive / leave events from GPS-Tracker. GPS-Tracker declares this signature permission (prod declares it
+         too, see src/prod); only apps signed with the same key get it. The beta only uses it, so it installs next
+         to prod without declaring the same permission twice, and still receives GPS-Tracker's events. -->
+    <uses-permission android:name="com.norrawitro.gpstracker.permission.PLACE_EVENTS" />
     <!-- Live: Thai speech to text with the phone's own recognizer, only while the app is on screen. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Lets the app start "ollama serve" in Termux by itself (the person grants it once). -->
@@ -74,7 +72,7 @@
         <receiver
             android:name=".PlaceEvents"
             android:exported="true"
-            android:permission="${placeEventsPermission}">
+            android:permission="com.norrawitro.gpstracker.permission.PLACE_EVENTS">
             <intent-filter>
                 <action android:name="com.norrawitro.gpstracker.PLACE_EVENT" />
             </intent-filter>

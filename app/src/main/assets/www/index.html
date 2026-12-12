@@ -656,6 +656,8 @@ pre.log{white-space:pre-wrap;word-break:break-word;max-height:320px;overflow:aut
     <div class="card">
       <h2>เตือนตามสถานที่</h2>
       <p class="small" id="whereNow">-</p>
+      <div class="row"><button class="btn" id="trkPick" type="button">อ่านไฟล์จาก GPS-Tracker</button><button class="link-btn" id="trkForget" type="button" hidden>เลิกอ่านไฟล์</button></div>
+      <p class="small muted" id="trkStatus">GPS-Tracker เก็บตำแหน่งล่าสุด สถานที่ และเส้นทางเป็นไฟล์ธรรมดาในโฟลเดอร์ Documents/GPS-Track กดปุ่มแล้วเลือกโฟลเดอร์นั้นหนึ่งครั้ง แอปนี้จะอ่านไฟล์ได้แม้ไม่ได้รับข้อมูลสดจาก GPS-Tracker</p>
       <p class="small muted">ใช้ตำแหน่งจากแอป GPS-Tracker (ต้องเปิดบันทึกการเดินทางไว้) และสถานที่ที่ตั้งชื่อไว้ในนั้น การเตือนขึ้นตอนที่ GPS-Tracker จับพิกัดรอบถัดไป จึงอาจช้าตามความถี่ที่ตั้งไว้ในแอปนั้น</p>
       <div class="field"><label for="prText">เตือนเรื่องอะไร</label><input type="text" id="prText" placeholder="เช่น อย่าลืมเติมน้ำมันรถ"></div>
       <div class="alarm-row">

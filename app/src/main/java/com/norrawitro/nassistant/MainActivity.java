@@ -48,6 +48,7 @@ public class MainActivity extends Activity {
     private static final int REQ_CAL = 7008;
     private static final int REQ_MIC_ONLY = 7009;
     private static final int REQ_LOCK = 7010;
+    private static final int REQ_TRACKER_DIR = 7011;
     /** Transcription waiting for its audio file: {id, url, key, model}. */
     private String[] pendingTranscribe;
     /** The lock screen over the app (fingerprint / face / PIN), when the owner turned the lock on. */
@@ -569,6 +570,13 @@ public class MainActivity extends Activity {
         }
         if (requestCode == REQ_LOCK) {
             if (resultCode == RESULT_OK) unlock();
+            return;
+        }
+        if (requestCode == REQ_TRACKER_DIR) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                try { TrackerFiles.save(this, data.getData()); } catch (Exception ignored) {}
+            }
+            io.execute(() -> emit("trackerFiles", TrackerFiles.read(this).toString()));
             return;
         }
         if (requestCode == REQ_AUDIO_FILE) {
@@ -1118,6 +1126,22 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public String whereNow() { return PlaceEvents.where(MainActivity.this); }
+
+        /** Opens the folder picker so the owner can let this app read GPS-Tracker's files (Documents/GPS-Track). */
+        @JavascriptInterface
+        public void pickTrackerFolder() {
+            runOnUiThread(() -> {
+                try { startActivityForResult(TrackerFiles.pickIntent(), REQ_TRACKER_DIR); }
+                catch (Exception e) { emit("trackerFiles", "{\"ok\":false,\"folder\":false,\"error\":\"nopicker\"}"); }
+            });
+        }
+
+        /** What GPS-Tracker's files say: see TrackerFiles.read. */
+        @JavascriptInterface
+        public String trackerFiles() { return TrackerFiles.read(MainActivity.this).toString(); }
+
+        @JavascriptInterface
+        public void forgetTrackerFolder() { TrackerFiles.forget(MainActivity.this); }
 
         /** Whether GPS-Tracker is installed. */
         @JavascriptInterface
@@ -1678,6 +1702,7 @@ public class MainActivity extends Activity {
             try { AlarmScheduler.save(MainActivity.this, "06:30", false, "19:30", false); } catch (Exception ignored) {}
             try { Reminders.save(MainActivity.this, "[]"); } catch (Exception ignored) {}
             try { PlaceEvents.saveRules(MainActivity.this, "[]"); } catch (Exception ignored) {}
+            try { TrackerFiles.forget(MainActivity.this); } catch (Exception ignored) {}
             try { WakeWordService.stop(MainActivity.this); } catch (Exception ignored) {}
             try { ReadAloudService.setAuto(MainActivity.this, false, 1f); } catch (Exception ignored) {}
             AiService.prefs(MainActivity.this).edit().clear().apply();

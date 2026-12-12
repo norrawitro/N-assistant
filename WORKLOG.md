@@ -1217,3 +1217,25 @@ Report from the tester: "ฟังก์ชันค้นหาข้อมู�
   - R5-2: when nothing is found, the bot gives the reason and the AI prompt carries the note;
   - R5-3: the chat page looks things up first.
 - The mock AI now logs the web part of the prompt.
+
+## 2026-12-12: round 6, reading GPS-Tracker's files; the Test app gets GPS-Tracker's events
+- **Problem (round 6):** N-assistant Test received nothing from GPS-Tracker.
+  - GPS-Tracker sent only to `com.norrawitro.nassistant`.
+  - The beta guarded its receiver with its own permission name, which GPS-Tracker does not hold.
+- **Fix, N-assistant side:**
+  - The beta now only *uses* `com.norrawitro.gpstracker.permission.PLACE_EVENTS`.
+  - Prod still declares it, in `src/prod/AndroidManifest.xml`, so the two still install side by side.
+- **Fix, GPS-Tracker side:** it sends to both packages (GPS-Tracker branch `claude/share-files`).
+- **New:**
+  - The place-reminder card has a button "อ่านไฟล์จาก GPS-Tracker". The owner picks `Documents/GPS-Track` once (SAF, read only).
+  - `TrackerFiles.java` reads:
+    - `share/now.json`;
+    - `share/places.csv`;
+    - today's route CSV.
+  - `whereNow` uses the file when it is newer than the last live event (`source: "file"`), and adds today's km.
+  - "Delete everything" forgets the folder.
+  - Feature #56 is round 6.
+- **Checked:**
+  - Emulator with GPS-Tracker: 12/12 (GPS-Tracker `tests/share-files-emulator.js`).
+  - Prod and Test both hold the permission when GPS-Tracker is installed.
+- **Note:** if GPS-Tracker is uninstalled, Android takes the permission back from both apps. Installing GPS-Tracker again grants it again (checked).
