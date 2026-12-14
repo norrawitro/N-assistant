@@ -1193,7 +1193,7 @@ ${jLines || "(ไม่มี)"}
   // reported as "feature #N". Numbers never change: new features are added at the end.
   // The test build also draws a red outline around what changed in the rounds the tester has not checked yet.
   // =====================================================================================
-  const NEW_ROUNDS = [1, 2, 3, 4, 5, 6]; // round 6 = reading GPS-Tracker's plain files and the Test app getting its events; round 1 = the tester's 10 fixes (2026-12-07), round 2 = calendar, numbers, outline, round 3 = push-to-talk, search while busy, round 4 = data file kept on the phone, round 5 = web search and Wikipedia fixed
+  const NEW_ROUNDS = [1, 2, 3, 4, 5, 6, 7]; // round 7 = the GPS-Tracker features inside the Test app (its own GPS); round 6 = reading GPS-Tracker's plain files and the Test app getting its events; round 1 = the tester's 10 fixes (2026-12-07), round 2 = calendar, numbers, outline, round 3 = push-to-talk, search while busy, round 4 = data file kept on the phone, round 5 = web search and Wikipedia fixed
   const FEATURES = [
     { n: 1, name: "Live คุยด้วยเสียง", tab: "live", sel: "#liveSwitch", inside: true },
     { n: 2, name: "วิธีตอบ: บอท + AI / พูดซ้ำ", tab: "live", sel: "#modeAi" },
@@ -1252,7 +1252,8 @@ ${jLines || "(ไม่มี)"}
       how: "ขั้นที่ 2 ตอนเปิดแอปครั้งแรก หรือ ประวัติ › นำเข้าไฟล์ JSON" },
     { n: 55, name: "ค้นวิกิพีเดียในหน้าแชท (พิมพ์ว่า ค้นหา…)", tab: "chat", how: 'ในหน้าแชท พิมพ์ "ค้นหาในวิกิพีเดียเรื่องดาวอังคาร"', r: 5 },
     { n: 56, name: "อ่านไฟล์ตำแหน่งและสถานที่จาก GPS-Tracker", tab: "remind", sel: "#trkPick", how: 'กด "อ่านไฟล์จาก GPS-Tracker" แล้วเลือกโฟลเดอร์ Documents/GPS-Track', r: 6 },
-  ];
+    { n: 57, name: "GPS ของแอปนี้: บันทึกเส้นทาง ตั้งชื่อสถานที่ เตือนตามสถานที่ Speed alert (เหมือน GPS-Tracker)", tab: "remind", sel: "#gpsCard", r: 7, testOnly: true },
+  ].filter(f => !f.testOnly || (() => { try { return !!(A && A.gpsState && JSON.parse(A.gpsState()).available); } catch { return false; } })()); // testOnly: the Test app's own GPS
   const FEAT_KEY = "nassistant.feat";
   const featPrefs = () => Object.assign({ num: true, outline: true }, lsGet(FEAT_KEY, {}));
   let appVersion = "เว็บ"; try { if (A && A.info) appVersion = JSON.parse(A.info()).version || ""; } catch {}

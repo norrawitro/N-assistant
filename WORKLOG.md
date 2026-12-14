@@ -1218,6 +1218,20 @@ Report from the tester: "ฟังก์ชันค้นหาข้อมู�
   - R5-3: the chat page looks things up first.
 - The mock AI now logs the web part of the prompt.
 
+## 2026-12-14: round 7, the GPS-Tracker features inside N-assistant Test (its own GPS)
+- **Owner order:** add GPS-Tracker's functions to the Test version: all four (route recording, places named from coordinates, place reminders, Speed alert); it can still be used next to GPS-Tracker.
+- **Test only:** the code is in `app/src/beta` (GpsService, GpsPlaces, GpsNamer, GpsLog, GpsSpeed, GpsReceiver, LocalGps), with the location permissions in `src/beta/AndroidManifest.xml`. Prod has a `LocalGps` stub (`src/prod/java`) and no location permission (checked with aapt).
+- **What it does** (card "GPS ของแอปนี้" in the reminders tab, feature #57, round 7):
+  - records a fix every 1 min to 12 h in the background; daily CSV in `Documents/N-assistant-GPS/YYYY/MM/DD` (same columns as GPS-Tracker); km per day;
+  - after N fixes at one unnamed spot: names it from the coordinates (phone geocoder), else asks "คุณอยู่ที่ไหน?" in the page and in a notification you can reply to;
+  - name the spot here, rename, delete, look up missing names; view and share route files;
+  - arrive / leave go into N-assistant's own place rules (`PlaceEvents.local`). While it records, GPS-Tracker's events are ignored so nothing fires twice; when stopped, GPS-Tracker is used again;
+  - Speed alert (beep over the limit, every 10 s), also without recording;
+  - resumes after a restart or update when location is "allow all the time"; "Delete everything" forgets it (route files stay).
+- **Not ported:** map pin, floating window over other apps, GitHub status, app lock, backup, share files for other apps.
+- **Bug found by the emulator test and fixed:** recording switched itself off right after start (the page asked for the state before the service was up, and reconcile took it for a force close). Reconcile now waits a minute after start.
+- **Checked:** `tests/e2e/local-gps-emulator.js` 18/18 on the emulator (Android 15), moved with `adb emu geo fix`. JS unit tests pass. Not yet on a real phone.
+
 ## 2026-12-12: round 6, reading GPS-Tracker's files; the Test app gets GPS-Tracker's events
 - **Problem (round 6):** N-assistant Test received nothing from GPS-Tracker.
   - GPS-Tracker sent only to `com.norrawitro.nassistant`.

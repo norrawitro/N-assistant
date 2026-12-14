@@ -888,12 +888,18 @@
   function addPlaceRule(when, place, text) { const r = { id: uid(), when, place: String(place).trim(), text: String(text).trim(), on: true, createdAt: Date.now() }; savePlaceRules([...placeRules(), r]); return r; }
   const whenLabel = w => w === "leave" ? "ออกจาก" : "ถึง";
   let where = null; // {place, at, since, places, type}
+  let gpsSt = null; // the own GPS's state (N-assistant Test only), see renderGps
   function readWhere() { try { where = A && A.whereNow ? JSON.parse(A.whereNow()) : null; } catch { where = null; } return where; }
   const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "เมื่อสักครู่" : m < 60 ? `${m} นาทีที่แล้ว` : m < 1440 ? `${Math.round(m / 60)} ชั่วโมงที่แล้ว` : `${Math.round(m / 1440)} วันที่แล้ว`; };
   function whereText() {
     const w = where || readWhere();
     const gps = A && A.gpsTrackerInstalled ? A.gpsTrackerInstalled() : false;
-    if (!gps) return "ยังไม่พบแอป GPS-Tracker ในเครื่องนี้";
+    if (w && w.at && w.source === "local") {
+      if (w.type === "stopped") return `GPS ของแอปนี้หยุดบันทึกแล้ว (${ago(w.at)}) จึงไม่รู้ตำแหน่งตอนนี้`;
+      const kmL = gpsSt && gpsSt.dayM ? ` วันนี้เดินทางรวม ${(gpsSt.dayM / 1000).toFixed(2)} กม.` : "";
+      return (w.place ? `ตอนนี้อยู่ที่ ${w.place}${w.since ? ` ตั้งแต่ ${hhmm(new Date(w.since))}` : ""} (GPS ของแอปนี้ ${ago(w.at)})` : `ตอนนี้ไม่ได้อยู่ในสถานที่ที่ตั้งชื่อไว้ (GPS ของแอปนี้ ${ago(w.at)})`) + kmL;
+    }
+    if (!gps) return gpsSt && gpsSt.available ? "ยังไม่มีตำแหน่ง กด เริ่มบันทึกการเดินทาง ในการ์ด GPS ของแอปนี้ด้านบน" : "ยังไม่พบแอป GPS-Tracker ในเครื่องนี้";
     if (!w || !w.at) return "ยังไม่ได้รับตำแหน่งจาก GPS-Tracker เปิดบันทึกการเดินทางใน GPS-Tracker แล้วรอรอบจับพิกัดถัดไป หรือกด อ่านไฟล์จาก GPS-Tracker";
     if (w.type === "stopped") return `GPS-Tracker หยุดบันทึกแล้ว (${ago(w.at)}) จึงไม่รู้ตำแหน่งตอนนี้`;
     const src = w.source === "file" ? " จากไฟล์ของ GPS-Tracker" : "";
@@ -955,9 +961,103 @@
     const r = addPlaceRule($("prWhen").value, place, text);
     $("prText").value = ""; $("prPlace").value = "";
     const known = ((where && where.places) || []).some(n => n.replace(/\s+/g, "") === r.place.replace(/\s+/g, ""));
-    $("prStatus").textContent = `เพิ่มแล้ว: ${whenLabel(r.when)}${r.place} → ${r.text}` + (known ? "" : ` (ยังไม่พบ "${r.place}" ใน GPS-Tracker ชื่อต้องตรงกับที่ตั้งไว้ในแอปนั้น)`);
+    $("prStatus").textContent = `เพิ่มแล้ว: ${whenLabel(r.when)}${r.place} → ${r.text}` + (known ? "" : ` (ยังไม่พบ "${r.place}" ในรายชื่อสถานที่ ชื่อต้องตรงกับที่ตั้งไว้ใน GPS-Tracker หรือในการ์ด GPS ของแอปนี้)`);
   });
   handlers.place = w => { where = w; renderPlaceRules(); };
+
+  // ---------- own GPS (N-assistant Test only): the GPS-Tracker features inside this app ----------
+  function readGps() { try { gpsSt = A && A.gpsState ? JSON.parse(A.gpsState()) : null; } catch { gpsSt = null; } return gpsSt; }
+  const gpsWhen = t => t ? `${hhmm(new Date(t))} (${ago(t)})` : "-";
+  function renderGps(st) {
+    if (st) gpsSt = st; else readGps();
+    const s = gpsSt;
+    $("gpsCard").hidden = !(s && s.available);
+    if (!s || !s.available) return;
+    const parts = [];
+    if (!s.permission) parts.push("ยังไม่ได้อนุญาตตำแหน่ง กดเริ่มบันทึกแล้วแอปจะขอสิทธิ์");
+    if (s.recording) {
+      parts.push(`กำลังบันทึก จับพิกัดทุก ${s.intervalMin < 60 ? s.intervalMin + " นาที" : s.intervalMin / 60 + " ชั่วโมง"}`);
+      parts.push(`ล่าสุด ${gpsWhen(s.lastAt)}${s.lastAt ? ` ที่ ${Number(s.lastLat).toFixed(5)}, ${Number(s.lastLng).toFixed(5)}` : ""}`);
+      if (s.nearName) parts.push(`ใกล้ ${s.nearName} ${s.nearM} ม.`);
+      parts.push(`อยู่ที่เดิม ${s.count}/${s.checkEvery} ครั้ง`);
+      if (s.nextAt) parts.push(`รอบถัดไป ${hhmm(new Date(s.nextAt))}`);
+      if (s.permission && !s.background) parts.push("ยังไม่ได้อนุญาตตำแหน่งแบบ ตลอดเวลา ถ้าเปิดเครื่องใหม่ต้องกดเริ่มเอง");
+    } else parts.push("ไม่ได้บันทึกอยู่" + (s.lastAt ? ` ตำแหน่งล่าสุด ${gpsWhen(s.lastAt)}` : ""));
+    parts.push(`วันนี้ ${s.dayRows || 0} จุด ${((s.dayM || 0) / 1000).toFixed(2)} กม.`);
+    parts.push(`สถานที่ ${s.places} แห่ง`);
+    if (s.lastError) parts.push("ปัญหา: " + s.lastError);
+    $("gpsStatus").textContent = parts.join(" · ");
+    $("gpsToggle").textContent = s.recording ? "หยุดบันทึก" : "เริ่มบันทึกการเดินทาง";
+    $("gpsToggle").classList.toggle("primary", !s.recording);
+    const pend = s.pending && !s.pending.looking ? s.pending : null;
+    $("gpsAsk").hidden = !pend;
+    if (pend) $("gpsAskWhere").textContent = `หาชื่อจากพิกัดไม่ได้ ${Number(pend.lat).toFixed(5)}, ${Number(pend.lng).toFixed(5)} ตั้งแต่ ${hhmm(new Date(pend.at))}`;
+    else if (s.pending && s.pending.looking) $("gpsNotice").textContent = "อยู่ที่เดิมครบแล้ว กำลังหาชื่อสถานที่จากพิกัด…";
+    if (document.activeElement !== $("gpsInterval")) $("gpsInterval").value = String(s.intervalMin);
+    if (document.activeElement !== $("gpsCheckEvery")) $("gpsCheckEvery").value = s.checkEvery;
+    if (document.activeElement !== $("gpsRadius")) $("gpsRadius").value = s.radiusM;
+    if (document.activeElement !== $("gpsSpeedLimit") && s.speedLimit) $("gpsSpeedLimit").value = s.speedLimit;
+    $("gpsSpeedBtn").setAttribute("aria-pressed", String(!!s.speedOn));
+    $("gpsSpeedBtn").textContent = s.speedOn ? "Speed alert: เปิด" : "Speed alert: ปิด";
+    if (s.speedOn) $("gpsSpeedNow").textContent = (s.speedNow >= 0 ? `ความเร็วตอนนี้ ${s.speedNow} กม./ชม. · ` : "รอสัญญาณ GPS… · ") + `เตือนเมื่อเกิน ${s.speedLimit} กม./ชม.` + (s.speedError ? " · " + s.speedError : "");
+    if ($("gpsPlacesBox").open) renderGpsPlaces();
+  }
+  function renderGpsPlaces() {
+    let list = []; try { list = JSON.parse(A.gpsPlaces()); } catch {}
+    $("gpsPlaceCount").textContent = list.length ? `(${list.length})` : "";
+    const SRC = { owner: "ตั้งชื่อเอง", auto: "หาจากพิกัด", unknown: "ยังหาชื่อไม่ได้" };
+    $("gpsPlaces").innerHTML = list.length ? list.map(p => `<div class="day"><span class="d">${esc(p.firstSaved.slice(0, 10))}</span><div class="s">${esc(p.name)}<div class="small muted">${esc(p.address || "ยังไม่มีที่อยู่")} · ${esc(SRC[p.source] || p.source)} · รัศมี ${Math.round(p.radiusM)} ม.</div><button class="link-btn" type="button" data-gps-ren="${p.id}">เปลี่ยนชื่อ</button> <button class="link-btn" type="button" data-gps-del="${p.id}">ลบ</button></div></div>`).join("")
+      : '<p class="small muted">ยังไม่มีสถานที่ บันทึกชื่อสถานที่ตรงนี้ หรือเปิดบันทึกการเดินทางแล้วอยู่ที่เดิมสักพัก</p>';
+    $("gpsPlaces").dataset.list = JSON.stringify(list.map(p => [p.id, p.name]));
+  }
+  function renderGpsFiles() {
+    let list = []; try { list = JSON.parse(A.gpsFiles()); } catch {}
+    $("gpsFiles").innerHTML = list.length ? list.slice(0, 31).map(f => `<div class="row"><button class="link-btn" type="button" data-gps-file="${f.id}">${esc(f.name)}</button> <span class="small muted">${Math.max(1, Math.round(f.size / 1024))} KB</span> <button class="link-btn" type="button" data-gps-share="${f.id}">แชร์</button></div>`).join("")
+      : '<p class="small muted">ยังไม่มีไฟล์เส้นทาง</p>';
+    $("gpsRows").textContent = "";
+  }
+  if (A && A.gpsState) {
+    $("gpsToggle").addEventListener("click", () => {
+      if (gpsSt && gpsSt.recording) { if (confirm("หยุดบันทึกการเดินทาง?")) A.gpsStop(); }
+      else { $("gpsNotice").textContent = "กำลังเริ่ม…"; A.gpsStart(); }
+    });
+    $("gpsHereBtn").addEventListener("click", () => {
+      const n = $("gpsHereName").value.trim();
+      if (!n) { $("gpsNotice").textContent = "ใส่ชื่อสถานที่ก่อน"; return; }
+      $("gpsNotice").textContent = "กำลังจับพิกัด (ไม่เกิน 45 วินาที)…"; A.gpsNameHere(n); $("gpsHereName").value = "";
+    });
+    $("gpsAskSave").addEventListener("click", () => { const n = $("gpsAskName").value.trim(); if (!n) { $("gpsNotice").textContent = "ใส่ชื่อสถานที่ก่อน หรือกด ไม่ตั้งชื่อ"; return; } A.gpsAnswer(n); $("gpsAskName").value = ""; $("gpsNotice").textContent = "บันทึกสถานที่แล้ว: " + n; });
+    $("gpsAskSkip").addEventListener("click", () => { A.gpsAnswer(""); $("gpsNotice").textContent = "จำจุดนี้ไว้เป็น ยังไม่ทราบชื่อ แอปจะหาชื่อให้เองเมื่อมีเน็ต"; });
+    $("gpsSave").addEventListener("click", () => {
+      A.gpsSettings(JSON.stringify({ intervalMin: +$("gpsInterval").value, checkEvery: +$("gpsCheckEvery").value || 6, radiusM: +$("gpsRadius").value || 100 }));
+      $("gpsNotice").textContent = "บันทึกการตั้งค่าแล้ว ใช้ตั้งแต่รอบถัดไป";
+    });
+    $("gpsSpeedBtn").addEventListener("click", () => {
+      const on = $("gpsSpeedBtn").getAttribute("aria-pressed") !== "true", lim = Math.round(+$("gpsSpeedLimit").value || 0);
+      if (on && !(lim > 0)) { $("gpsSpeedNow").textContent = "ใส่ความเร็ว (กม./ชม.) ก่อนเปิด"; return; }
+      A.gpsSpeed(on, lim || (gpsSt && gpsSt.speedLimit) || 0);
+    });
+    $("gpsLookup").addEventListener("click", () => A.gpsLookup());
+    $("gpsPlacesBox").addEventListener("toggle", () => { if ($("gpsPlacesBox").open) renderGpsPlaces(); });
+    $("gpsFilesBox").addEventListener("toggle", () => { if ($("gpsFilesBox").open) renderGpsFiles(); });
+    $("gpsPlaces").addEventListener("click", e => {
+      const names = new Map(JSON.parse($("gpsPlaces").dataset.list || "[]"));
+      const ren = e.target.closest("[data-gps-ren]"), del = e.target.closest("[data-gps-del]");
+      if (ren) { const id = +ren.dataset.gpsRen, n = prompt("ชื่อใหม่", names.get(id) || ""); if (n && n.trim()) { A.gpsRename(String(id), n.trim()); renderGpsPlaces(); } }
+      if (del) { const id = +del.dataset.gpsDel; if (confirm(`ลบสถานที่ "${names.get(id)}"?`)) { A.gpsDelete(String(id)); renderGpsPlaces(); } }
+    });
+    $("gpsFiles").addEventListener("click", e => {
+      const v = e.target.closest("[data-gps-file]"), sh = e.target.closest("[data-gps-share]");
+      if (sh) A.gpsShareFile(sh.dataset.gpsShare);
+      if (!v) return;
+      let rows = []; try { rows = JSON.parse(A.gpsReadFile(v.dataset.gpsFile)); } catch {}
+      $("gpsRows").innerHTML = rows.length ? `<p class="small">${esc(v.textContent)}: ${rows.length} จุด</p>` + rows.slice(-200).reverse().map(r => `<div class="small"><span class="muted">${esc(String(r[0]).slice(11, 16))}</span> ${esc(r[3] || (r[4] ? "ใกล้ " + r[4] + " " + r[5] + " ม." : `${r[1]}, ${r[2]}`))}${r[8] ? ` · ${esc(r[8])} กม.` : ""}</div>`).join("")
+        : '<p class="small muted">ไฟล์ว่าง หรืออ่านไม่ได้</p>';
+    });
+    handlers.gps = st => { renderGps(st); readWhere(); renderPlaceRules(); };
+    handlers.gpsNotice = t => { $("gpsNotice").textContent = t; renderGps(); };
+    renderGps();
+  }
 
   // ---------- wake word: press power, say "ผู้ช่วย …" (phone's own recognizer, screen on only) ----------
   function renderWake(st) {
