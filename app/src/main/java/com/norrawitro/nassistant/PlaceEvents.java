@@ -13,7 +13,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Arrive / leave events from GPS-Tracker (same signing key, signature permission). Keeps where the phone is now,
+ * Arrive / leave events from GPS-Tracker (same signing key, signature permission), or from N-assistant Test's own GPS
+ * (LocalGps, beta only; while it records, GPS-Tracker's events are ignored so the two never fight over where the phone is). Keeps where the phone is now,
  * and shows the place reminders the owner set in N-assistant, e.g. "ออกจากบ้าน → อย่าลืมเติมน้ำมันรถ".
  * Place rules are JSON: [{id, text, place, when: "enter"|"leave", on}], saved from the page with setPlaceRules.
  */
@@ -37,8 +38,9 @@ public class PlaceEvents extends BroadcastReceiver {
             o.put("type", p.getString("type", ""));
             o.put("since", p.getLong("since", 0));
             o.put("places", new JSONArray(p.getString("places", "[]")));
-            o.put("source", o.getLong("at") > 0 ? "live" : "");
-            fromFile(c, o);
+            o.put("source", o.getLong("at") > 0 ? p.getString("src", "live") : "");
+            if (!LocalGps.recording(c)) fromFile(c, o);
+            mergeNames(o, LocalGps.placeNames(c));
             return o.toString();
         } catch (Exception e) {
             return "{}";
@@ -77,16 +79,36 @@ public class PlaceEvents extends BroadcastReceiver {
         } catch (Exception ignored) {}
     }
 
+    /** Adds names not yet in o.places (the own GPS's places next to GPS-Tracker's). */
+    private static void mergeNames(JSONObject o, JSONArray more) {
+        if (more == null) return;
+        try {
+            JSONArray have = o.getJSONArray("places");
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (int k = 0; k < have.length(); k++) seen.add(have.optString(k));
+            for (int k = 0; k < more.length(); k++) if (seen.add(more.optString(k))) have.put(more.optString(k));
+        } catch (Exception ignored) {}
+    }
+
     @Override
     public void onReceive(Context c, Intent i) {
-        String type = String.valueOf(i.getStringExtra("type"));
-        String place = i.getStringExtra("place") == null ? "" : i.getStringExtra("place");
-        long at = i.getLongExtra("at", System.currentTimeMillis());
+        if (LocalGps.recording(c)) return; // the own GPS is the source while it records
+        handle(c, "live", String.valueOf(i.getStringExtra("type")), i.getStringExtra("place"),
+                i.getLongExtra("at", System.currentTimeMillis()), i.getDoubleExtra("lat", 0), i.getDoubleExtra("lng", 0),
+                i.getStringExtra("places"));
+    }
+
+    /** An event from the own GPS (LocalGps): the same as one from GPS-Tracker. */
+    static void local(Context c, String type, String place, long at, double lat, double lng, String unused) {
+        handle(c, "local", type, place, at, lat, lng, null);
+    }
+
+    private static void handle(Context c, String src, String type, String place, long at, double lat, double lng, String names) {
+        if (place == null) place = "";
         SharedPreferences.Editor e = prefs(c).edit()
-                .putString("type", type).putLong("at", at)
-                .putLong("lat", Double.doubleToRawLongBits(i.getDoubleExtra("lat", 0)))
-                .putLong("lng", Double.doubleToRawLongBits(i.getDoubleExtra("lng", 0)));
-        String names = i.getStringExtra("places");
+                .putString("type", type).putLong("at", at).putString("src", src)
+                .putLong("lat", Double.doubleToRawLongBits(lat))
+                .putLong("lng", Double.doubleToRawLongBits(lng));
         if (names != null) e.putString("places", names);
         String before = prefs(c).getString("place", "");
         if ("stopped".equals(type)) e.putString("place", "");

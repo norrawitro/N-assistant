@@ -48,6 +48,9 @@ public class MainActivity extends Activity {
     private static final int REQ_CAL = 7008;
     private static final int REQ_MIC_ONLY = 7009;
     private static final int REQ_LOCK = 7010;
+    private static final int REQ_GPS = 7012;
+    private static final int REQ_GPS_BG = 7013;
+    private static final int REQ_GPS_SPEED = 7014;
     private static final int REQ_TRACKER_DIR = 7011;
     /** Transcription waiting for its audio file: {id, url, key, model}. */
     private String[] pendingTranscribe;
@@ -399,6 +402,38 @@ public class MainActivity extends Activity {
         if (a != null && a.pageReady) a.emit("place", whereJson);
     }
 
+    private int pendingSpeed;
+
+    /** Location granted: ask once for "allow all the time" (Android shows it as a settings page), then start. */
+    private void gpsAskBackgroundThenStart() {
+        android.content.SharedPreferences p = getSharedPreferences("gps_ui", MODE_PRIVATE);
+        if (android.os.Build.VERSION.SDK_INT >= 29 && !LocalGps.hasBackground(this) && !p.getBoolean("askedBg", false)) {
+            p.edit().putBoolean("askedBg", true).apply();
+            emit("gpsNotice", JSONObject.quote("เลือก \"อนุญาตตลอดเวลา\" เพื่อให้บันทึกต่อได้ตอนปิดจอ แล้วกดย้อนกลับ"));
+            requestPermissions(new String[]{Manifest.permission.ACCESS_BACKGROUND_LOCATION}, REQ_GPS_BG);
+            return;
+        }
+        gpsStartNow();
+    }
+
+    private void gpsStartNow() {
+        try {
+            LocalGps.start(this);
+            if (!LocalGps.hasBackground(this)) emit("gpsNotice", JSONObject.quote("เริ่มบันทึกแล้ว แต่ยังไม่ได้อนุญาตตำแหน่ง \"ตลอดเวลา\" ถ้าเปิดเครื่องใหม่ ต้องกดเริ่มบันทึกเอง"));
+        } catch (Exception e) {
+            emit("gpsNotice", JSONObject.quote("เริ่มบันทึกไม่ได้: " + e.getMessage()));
+        }
+        LocalGps.push(this);
+    }
+
+    /** The own GPS (N-assistant Test): state ("gps") or a short message ("gpsNotice") for the page if it is on screen. */
+    static void gpsEvent(String event, String json) {
+        MainActivity a = visible;
+        if (a != null && a.pageReady) a.emit(event, json);
+    }
+
+    static boolean isVisible() { return visible != null; }
+
     static boolean deliver(JSONObject res) {
         MainActivity a = visible;
         if (a == null || !a.pageReady) return false;
@@ -435,6 +470,24 @@ public class MainActivity extends Activity {
             if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) WakeWordService.start(this, pendingWakeWord);
             emit("wakeState", "{\"on\":" + WakeWordService.enabled(this) + ",\"running\":" + WakeWordService.running
                     + ",\"word\":" + JSONObject.quote(WakeWordService.word(this)) + "}");
+            return;
+        }
+        if (requestCode == REQ_GPS) {
+            if (LocalGps.hasPermission(this)) gpsAskBackgroundThenStart();
+            else emit("gpsNotice", JSONObject.quote(shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)
+                    ? "ต้องอนุญาตตำแหน่งก่อนจึงจะบันทึกได้"
+                    : "สิทธิ์ตำแหน่งถูกปิดไว้ เปิดได้ที่ ตั้งค่าเครื่อง > แอป > N-assistant Test > สิทธิ์ > ตำแหน่ง"));
+            LocalGps.push(this);
+            return;
+        }
+        if (requestCode == REQ_GPS_SPEED) {
+            if (LocalGps.hasPermission(this)) LocalGps.speed(this, true, pendingSpeed);
+            else emit("gpsNotice", JSONObject.quote("ต้องอนุญาตตำแหน่งก่อนจึงจะใช้ Speed alert ได้"));
+            LocalGps.push(this);
+            return;
+        }
+        if (requestCode == REQ_GPS_BG) {
+            gpsStartNow();
             return;
         }
         if (requestCode == REQ_TERMUX) {
@@ -1119,6 +1172,83 @@ public class MainActivity extends Activity {
             });
         }
 
+        // ---------- own GPS (N-assistant Test only; prod's LocalGps does nothing and says available:false) ----------
+
+        @JavascriptInterface
+        public String gpsState() { return LocalGps.state(MainActivity.this); }
+
+        /** Start recording: asks for location first, then once for "allow all the time" so it keeps going in the background. */
+        @JavascriptInterface
+        public void gpsStart() {
+            if (!LocalGps.available()) return;
+            runOnUiThread(() -> {
+                if (!LocalGps.hasPermission(MainActivity.this)) {
+                    requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_GPS);
+                } else gpsAskBackgroundThenStart();
+            });
+        }
+
+        @JavascriptInterface
+        public void gpsStop() { LocalGps.stop(MainActivity.this); }
+
+        @JavascriptInterface
+        public void gpsSettings(String json) { LocalGps.settings(MainActivity.this, json); }
+
+        /** Speed alert on/off with its limit (km/h). Needs location permission; asks for it when missing. */
+        @JavascriptInterface
+        public void gpsSpeed(boolean on, int kmh) {
+            if (on && !LocalGps.hasPermission(MainActivity.this)) {
+                pendingSpeed = kmh;
+                runOnUiThread(() -> requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_GPS_SPEED));
+                return;
+            }
+            LocalGps.speed(MainActivity.this, on, kmh);
+        }
+
+        @JavascriptInterface
+        public void gpsNameHere(String name) {
+            if (!LocalGps.hasPermission(MainActivity.this)) {
+                emit("gpsNotice", JSONObject.quote("ต้องอนุญาตตำแหน่งก่อน กด เริ่มบันทึก หนึ่งครั้งเพื่อให้แอปขอสิทธิ์"));
+                return;
+            }
+            LocalGps.nameHere(MainActivity.this, name);
+        }
+
+        @JavascriptInterface
+        public void gpsAnswer(String name) { LocalGps.answer(MainActivity.this, name); }
+
+        @JavascriptInterface
+        public String gpsPlaces() { return LocalGps.places(MainActivity.this); }
+
+        @JavascriptInterface
+        public void gpsRename(String id, String name) {
+            try { LocalGps.rename(MainActivity.this, Long.parseLong(id), name); } catch (Exception ignored) {}
+        }
+
+        @JavascriptInterface
+        public void gpsDelete(String id) {
+            try { LocalGps.delete(MainActivity.this, Long.parseLong(id)); } catch (Exception ignored) {}
+        }
+
+        @JavascriptInterface
+        public void gpsLookup() { LocalGps.lookupMissing(MainActivity.this); }
+
+        @JavascriptInterface
+        public String gpsFiles() { return LocalGps.files(MainActivity.this); }
+
+        @JavascriptInterface
+        public String gpsReadFile(String ids) { return LocalGps.readFile(MainActivity.this, ids); }
+
+        @JavascriptInterface
+        public void gpsShareFile(String id) {
+            runOnUiThread(() -> {
+                try {
+                    android.content.Intent i = LocalGps.shareIntent(MainActivity.this, Long.parseLong(id));
+                    if (i != null) startActivity(i);
+                } catch (Exception e) { emit("gpsNotice", JSONObject.quote("แชร์ไฟล์ไม่ได้: " + e.getMessage())); }
+            });
+        }
+
         // ---------- GPS-Tracker link ----------
 
         @JavascriptInterface
@@ -1703,6 +1833,7 @@ public class MainActivity extends Activity {
             try { Reminders.save(MainActivity.this, "[]"); } catch (Exception ignored) {}
             try { PlaceEvents.saveRules(MainActivity.this, "[]"); } catch (Exception ignored) {}
             try { TrackerFiles.forget(MainActivity.this); } catch (Exception ignored) {}
+            try { LocalGps.forget(MainActivity.this); } catch (Exception ignored) {}
             try { WakeWordService.stop(MainActivity.this); } catch (Exception ignored) {}
             try { ReadAloudService.setAuto(MainActivity.this, false, 1f); } catch (Exception ignored) {}
             AiService.prefs(MainActivity.this).edit().clear().apply();

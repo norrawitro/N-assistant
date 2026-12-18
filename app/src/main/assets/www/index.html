@@ -653,6 +653,45 @@ pre.log{white-space:pre-wrap;word-break:break-word;max-height:320px;overflow:aut
       <div class="row"><input type="text" id="todoText" placeholder="งานที่ต้องทำ" autocomplete="off" style="flex:1;min-width:0"><button class="btn primary" id="todoAdd" type="button">เพิ่ม</button></div>
       <div id="todoList"></div>
     </div>
+    <div class="card" id="gpsCard" hidden>
+      <h2>GPS ของแอปนี้</h2>
+      <p class="small" id="gpsStatus">-</p>
+      <div id="gpsAsk" hidden>
+        <p class="small"><b>คุณอยู่ที่ไหน?</b> <span id="gpsAskWhere"></span></p>
+        <div class="row"><input type="text" id="gpsAskName" placeholder="ชื่อสถานที่" autocomplete="off" style="flex:1;min-width:0"><button class="btn primary" id="gpsAskSave" type="button">บันทึก</button><button class="link-btn" id="gpsAskSkip" type="button">ไม่ตั้งชื่อ</button></div>
+      </div>
+      <div class="row"><button class="btn primary" id="gpsToggle" type="button">เริ่มบันทึกการเดินทาง</button></div>
+      <div class="row"><input type="text" id="gpsHereName" placeholder="ชื่อสถานที่ตรงนี้ เช่น บ้าน" autocomplete="off" style="flex:1;min-width:0"><button class="btn" id="gpsHereBtn" type="button">บันทึกชื่อสถานที่ตรงนี้</button></div>
+      <p class="status" id="gpsNotice"></p>
+      <details>
+        <summary>ตั้งค่าการบันทึก</summary>
+        <div class="alarm-row">
+          <div class="field"><label for="gpsInterval">จับพิกัดทุก</label>
+            <select id="gpsInterval"><option value="1">1 นาที</option><option value="2">2 นาที</option><option value="5">5 นาที</option><option value="10">10 นาที</option><option value="15">15 นาที</option><option value="30">30 นาที</option><option value="60">1 ชั่วโมง</option><option value="120">2 ชั่วโมง</option><option value="360">6 ชั่วโมง</option><option value="720">12 ชั่วโมง</option></select>
+          </div>
+          <div class="field"><label for="gpsCheckEvery">อยู่ที่เดิมกี่ครั้งจึงตั้งชื่อ</label><input type="number" id="gpsCheckEvery" min="1" max="100" inputmode="numeric"></div>
+          <div class="field"><label for="gpsRadius">รัศมีสถานที่ (เมตร)</label><input type="number" id="gpsRadius" min="5" max="5000" inputmode="numeric"></div>
+        </div>
+        <div class="row"><button class="btn" id="gpsSave" type="button">บันทึกการตั้งค่า</button></div>
+        <p class="small muted">ใช้ตั้งแต่รอบจับพิกัดถัดไป ไฟล์เส้นทางรายวันอยู่ที่ Documents/N-assistant-GPS ใช้แบตมากขึ้นถ้าจับพิกัดถี่</p>
+      </details>
+      <details>
+        <summary>Speed alert</summary>
+        <div class="row"><input type="number" id="gpsSpeedLimit" min="1" max="400" inputmode="numeric" placeholder="กม./ชม." style="width:7em"><button class="btn" id="gpsSpeedBtn" type="button" aria-pressed="false">Speed alert: ปิด</button></div>
+        <p class="small muted" id="gpsSpeedNow">เปิดแล้วจะมีเสียง ปี๊บ-ปี๊บ เมื่อเร็วเกินที่ตั้งไว้ ดังซ้ำทุก 10 วินาทีถ้ายังเร็วเกิน อ่าน GPS ทุกวินาที จึงใช้แบตมากขึ้น ทำงานได้แม้ไม่ได้บันทึกเส้นทาง</p>
+      </details>
+      <details id="gpsPlacesBox">
+        <summary>สถานที่ที่จำไว้ <span class="muted small" id="gpsPlaceCount"></span></summary>
+        <div class="row"><button class="link-btn" id="gpsLookup" type="button">หาชื่อที่ยังขาด</button></div>
+        <div id="gpsPlaces"></div>
+      </details>
+      <details id="gpsFilesBox">
+        <summary>ไฟล์เส้นทาง</summary>
+        <div id="gpsFiles"></div>
+        <div id="gpsRows"></div>
+      </details>
+      <p class="small muted">ทำงานแบบเดียวกับ GPS-Tracker: จับพิกัดเบื้องหลังตามเวลาที่ตั้ง ถ้าอยู่ที่เดิมครบจำนวนครั้ง แอปจะหาชื่อสถานที่จากพิกัดเอง (ต้องมีเน็ต) ถ้าหาไม่ได้จึงถาม การเตือนตามสถานที่ด้านล่างใช้ตำแหน่งจาก GPS นี้ขณะที่เปิดบันทึกอยู่ ไม่เช่นนั้นใช้ข้อมูลจาก GPS-Tracker</p>
+    </div>
     <div class="card">
       <h2>เตือนตามสถานที่</h2>
       <p class="small" id="whereNow">-</p>
