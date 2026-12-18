@@ -159,7 +159,9 @@ public class WakeWordService extends Service implements RecognitionListener {
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "th-TH")
                 .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-                .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
+                .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName())
+                // Offline wake word: listen with the phone's own Thai speech pack, nothing leaves the phone.
+                .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, prefs(this).getBoolean("offline", false));
         hushBeep();
         try { rec.startListening(i); listening = true; } catch (Exception e) { main.postDelayed(this::listen, 1000); }
     }

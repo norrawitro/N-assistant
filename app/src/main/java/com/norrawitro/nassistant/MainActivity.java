@@ -35,6 +35,8 @@ import java.util.concurrent.Executors;
 public class MainActivity extends Activity {
     private static final int REQ_SAVE = 7001;
     private static final int REQ_FILE = 7005;
+    /** Where the camera app writes a photo taken for the page, while it is open. */
+    private Uri photoUri;
     private static final int REQ_WAKE_MIC = 7006;
     private String pendingWakeWord;
     /** The page's file input waiting for the system file picker. */
@@ -42,6 +44,17 @@ public class MainActivity extends Activity {
     private static final int REQ_NOTIF = 7002;
     private static final int REQ_MIC = 7003;
     private static final int REQ_TERMUX = 7004;
+    private static final int REQ_AUDIO_FILE = 7007;
+    private static final int REQ_CAL = 7008;
+    private static final int REQ_MIC_ONLY = 7009;
+    private static final int REQ_LOCK = 7010;
+    /** Transcription waiting for its audio file: {id, url, key, model}. */
+    private String[] pendingTranscribe;
+    /** The lock screen over the app (fingerprint / face / PIN), when the owner turned the lock on. */
+    private android.view.View lockView;
+    private long leftAt;
+    private boolean unlocked;
+    private android.media.session.MediaSession media;
     private static final String START_URL = "https://appassets.androidplatform.net/assets/www/index.html";
 
     private WebView web;
@@ -64,10 +77,14 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        CrashLog.install(this);
         AlarmReceiver.ensureChannel(this);
+        // The test build lets a computer inspect its page (for the automatic tests); the real app does not.
+        if ("beta".equals(BuildConfig.UPDATE_CHANNEL)) WebView.setWebContentsDebuggingEnabled(true);
         pendingRing = getIntent().getStringExtra("ring");
         pendingTab = getIntent().getStringExtra("tab");
         pendingWake = getIntent().getStringExtra("wake");
+        pendingLive = "1".equals(getIntent().getStringExtra("live"));
 
         final WebViewAssetLoader loader = new WebViewAssetLoader.Builder()
                 .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
@@ -108,7 +125,28 @@ public class MainActivity extends Activity {
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
                 if (fileCallback != null) fileCallback.onReceiveValue(null);
                 fileCallback = callback;
-                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+                photoUri = null;
+                boolean images = false;
+                for (String t : params.getAcceptTypes()) if (t != null && t.startsWith("image/")) images = true;
+                // <input accept="image/*" capture>: take a photo with the camera app. The app declares no camera
+                // permission, so the camera app takes the picture and writes it to a file this app shares with it.
+                if (images && params.isCaptureEnabled()) {
+                    try {
+                        java.io.File dir = new java.io.File(getCacheDir(), "photos");
+                        dir.mkdirs();
+                        java.io.File f = new java.io.File(dir, "shot-" + System.currentTimeMillis() + ".jpg");
+                        photoUri = androidx.core.content.FileProvider.getUriForFile(MainActivity.this, getPackageName() + ".files", f);
+                        Intent cam = new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE);
+                        cam.putExtra(android.provider.MediaStore.EXTRA_OUTPUT, photoUri);
+                        cam.setClipData(android.content.ClipData.newRawUri("photo", photoUri));
+                        cam.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        startActivityForResult(cam, REQ_FILE);
+                        return true;
+                    } catch (Exception e) {
+                        photoUri = null; // no camera app: fall back to picking a picture
+                    }
+                }
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(images ? "image/*" : "*/*");
                 i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
                 try {
                     startActivityForResult(i, REQ_FILE);
@@ -156,6 +194,12 @@ public class MainActivity extends Activity {
             return insets;
         });
         setContentView(holder);
+        // App lock: a cover over everything until the fingerprint, face or screen PIN is confirmed.
+        lockView = buildLockView();
+        holder.addView(lockView, new android.widget.FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT));
+        lockView.setVisibility(lockOn() ? android.view.View.VISIBLE : android.view.View.GONE);
+        setupMediaButton();
         if (savedInstanceState != null) web.restoreState(savedInstanceState);
         else web.loadUrl(START_URL);
     }
@@ -176,6 +220,7 @@ public class MainActivity extends Activity {
         if (t != null) pendingTab = t;
         String w = intent.getStringExtra("wake");
         if (w != null) pendingWake = w;
+        if ("1".equals(intent.getStringExtra("live"))) pendingLive = true;
         deliverRing();
     }
 
@@ -203,6 +248,125 @@ public class MainActivity extends Activity {
             emit("wake", JSONObject.quote(pendingWake));
             pendingWake = null;
         }
+        if (pendingLive) {
+            pendingLive = false;
+            emit("widgetLive", "null");
+        }
+    }
+
+    private boolean pendingLive;
+
+    /** Part of an answer that is still being written, for the page if it is on screen. */
+    static void partial(String id, String text) {
+        MainActivity a = visible;
+        if (a == null || !a.pageReady) return;
+        a.emit("jobPartial", "{\"id\":" + JSONObject.quote(id) + ",\"text\":" + JSONObject.quote(text) + "}");
+    }
+
+    // ---------- app lock ----------
+    private android.content.SharedPreferences lockPrefs() { return getSharedPreferences("lock", MODE_PRIVATE); }
+    private boolean lockOn() { return lockPrefs().getBoolean("on", false); }
+
+    private android.view.View buildLockView() {
+        android.widget.LinearLayout box = new android.widget.LinearLayout(this);
+        box.setOrientation(android.widget.LinearLayout.VERTICAL);
+        box.setGravity(android.view.Gravity.CENTER);
+        box.setBackgroundColor(0xFF111418);
+        box.setClickable(true); // nothing behind it can be touched
+        android.widget.TextView t = new android.widget.TextView(this);
+        t.setText("N-assistant ล็อกอยู่");
+        t.setTextColor(0xFFE7EBF1);
+        t.setTextSize(22);
+        t.setGravity(android.view.Gravity.CENTER);
+        android.widget.Button b = new android.widget.Button(this);
+        b.setText("ปลดล็อก");
+        b.setOnClickListener(v -> askUnlock());
+        box.addView(t);
+        box.addView(b);
+        return box;
+    }
+
+    private void askUnlock() {
+        android.app.KeyguardManager km = getSystemService(android.app.KeyguardManager.class);
+        if (km == null || !km.isDeviceSecure()) { unlock(); return; } // no screen lock set: nothing to check against
+        if (Build.VERSION.SDK_INT >= 30) {
+            android.hardware.biometrics.BiometricPrompt p = new android.hardware.biometrics.BiometricPrompt.Builder(this)
+                    .setTitle("ปลดล็อก N-assistant")
+                    .setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK
+                            | android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+                    .build();
+            p.authenticate(new android.os.CancellationSignal(), getMainExecutor(), new android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
+                @Override public void onAuthenticationSucceeded(android.hardware.biometrics.BiometricPrompt.AuthenticationResult r) { unlock(); }
+            });
+        } else if (Build.VERSION.SDK_INT >= 29) {
+            //noinspection deprecation
+            android.hardware.biometrics.BiometricPrompt p = new android.hardware.biometrics.BiometricPrompt.Builder(this)
+                    .setTitle("ปลดล็อก N-assistant")
+                    .setDeviceCredentialAllowed(true)
+                    .build();
+            p.authenticate(new android.os.CancellationSignal(), getMainExecutor(), new android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
+                @Override public void onAuthenticationSucceeded(android.hardware.biometrics.BiometricPrompt.AuthenticationResult r) { unlock(); }
+            });
+        } else {
+            //noinspection deprecation
+            Intent i = km.createConfirmDeviceCredentialIntent("ปลดล็อก N-assistant", null);
+            if (i == null) unlock(); else startActivityForResult(i, REQ_LOCK);
+        }
+    }
+
+    private boolean lockAsked;
+
+    private void unlock() {
+        unlocked = true;
+        lockAsked = false;
+        if (lockView != null) lockView.setVisibility(android.view.View.GONE);
+    }
+
+    // ---------- headset / Bluetooth button: start or stop Live, or cut in while it talks ----------
+    private void setupMediaButton() {
+        try {
+            media = new android.media.session.MediaSession(this, "N-assistant");
+            media.setCallback(new android.media.session.MediaSession.Callback() {
+                @Override
+                public boolean onMediaButtonEvent(Intent i) {
+                    android.view.KeyEvent k = i.getParcelableExtra(Intent.EXTRA_KEY_EVENT);
+                    if (k == null || k.getAction() != android.view.KeyEvent.ACTION_UP) return true;
+                    int code = k.getKeyCode();
+                    if (code == android.view.KeyEvent.KEYCODE_HEADSETHOOK || code == android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                            || code == android.view.KeyEvent.KEYCODE_MEDIA_PLAY || code == android.view.KeyEvent.KEYCODE_MEDIA_PAUSE) {
+                        if (live != null && live.isOn() && live.isSpeaking()) live.interrupt();
+                        else emit("headset", "null");
+                    }
+                    return true;
+                }
+            });
+            media.setPlaybackState(new android.media.session.PlaybackState.Builder()
+                    .setActions(android.media.session.PlaybackState.ACTION_PLAY_PAUSE)
+                    .setState(android.media.session.PlaybackState.STATE_PAUSED, 0, 1f).build());
+        } catch (Exception e) {
+            media = null;
+        }
+        // Headsets coming and going: the page applies the headset settings chosen in advance (Bluetooth microphone).
+        // Android reports the headsets already connected right after registering, so they are applied at start too.
+        try {
+            android.media.AudioManager am = getSystemService(android.media.AudioManager.class);
+            if (am != null) am.registerAudioDeviceCallback(new android.media.AudioDeviceCallback() {
+                @Override public void onAudioDevicesAdded(android.media.AudioDeviceInfo[] d) { emitHeadset(d, true); }
+                @Override public void onAudioDevicesRemoved(android.media.AudioDeviceInfo[] d) { emitHeadset(d, false); }
+            }, main);
+        } catch (Exception ignored) {}
+    }
+
+    private void emitHeadset(android.media.AudioDeviceInfo[] devices, boolean added) {
+        boolean bt = false, wired = false;
+        for (android.media.AudioDeviceInfo d : devices) {
+            int t = d.getType();
+            if (t == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO || t == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+                    || (Build.VERSION.SDK_INT >= 31 && t == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET)) bt = true;
+            if (t == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET || t == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+                    || t == android.media.AudioDeviceInfo.TYPE_USB_HEADSET) wired = true;
+        }
+        if (bt || wired) emit("audioDevice", "{\"added\":" + added + ",\"bt\":" + bt + ",\"wired\":" + wired + "}");
     }
 
     /** True while the app is on screen with Live listening, so the wake-word listener leaves the microphone alone. */
@@ -245,6 +409,8 @@ public class MainActivity extends Activity {
     protected void onPause() {
         super.onPause();
         if (visible == this) visible = null;
+        leftAt = System.currentTimeMillis();
+        if (media != null) media.setActive(false);
     }
 
     @Override
@@ -257,6 +423,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (live != null) live.stop();
+        if (media != null) media.release();
         super.onDestroy();
     }
 
@@ -273,9 +440,25 @@ public class MainActivity extends Activity {
             emit("termuxPerm", String.valueOf(TermuxOllama.permitted(this)));
             return;
         }
+        if (requestCode == REQ_CAL) {
+            emit("calendarPerm", String.valueOf(grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED));
+            return;
+        }
+        if (requestCode == REQ_NOTIF) {
+            emit("perm", "{\"name\":\"notifications\",\"ok\":" + (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) + "}");
+            return;
+        }
+        if (requestCode == REQ_MIC_ONLY) {
+            boolean ok = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            emit("perm", "{\"name\":\"mic\",\"ok\":" + ok + ",\"blocked\":" + (!ok && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) + "}");
+            return;
+        }
         if (requestCode != REQ_MIC) return;
         if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) startLive();
-        else emitLive("error", "ต้องอนุญาตไมโครโฟนก่อนจึงจะใช้ Live ได้", false);
+        else {
+            emitLive("error", "ต้องอนุญาตไมโครโฟนก่อนจึงจะใช้ Live ได้", false);
+            emit("perm", "{\"name\":\"mic\",\"ok\":false,\"blocked\":" + !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO) + "}");
+        }
     }
 
     /** While Live is on and the app is on screen, a new copy is handed to the page once (the page reads it). */
@@ -304,8 +487,15 @@ public class MainActivity extends Activity {
 
     /** Speed of Live's spoken answers, from Settings. */
     private float liveRateValue = 1f;
+    private boolean liveMuted;
+    private String liveListenLang = "th-TH", liveSpeakLang = "";
     /** Whether the recognizer's start tone is heard (Settings). Off by default. */
     private boolean liveToneOn = false;
+    private long quietMs = 2000;
+    private String endWord = "ทราบแล้วเปลี่ยน";
+    private float marginDb = 4f;
+    private boolean preferOffline;
+    private String voiceName = "";
 
     private void startLive() {
         watchCopiesForLive(true);
@@ -328,6 +518,12 @@ public class MainActivity extends Activity {
         live.setEcho(liveEcho);
         live.setRate(liveRateValue);
         live.setTone(liveToneOn);
+        live.setSilence(quietMs, marginDb);
+        live.setEndWord(endWord);
+        live.setPreferOffline(preferOffline);
+        live.setVoice(voiceName);
+        live.setReplyMuted(liveMuted);
+        live.setLanguages(liveListenLang, liveSpeakLang);
         live.start();
     }
 
@@ -357,7 +553,10 @@ public class MainActivity extends Activity {
             fileCallback = null;
             if (cb == null) return;
             Uri[] picked = null;
-            if (resultCode == RESULT_OK && data != null) {
+            if (photoUri != null) { // a photo from the camera: it is in the file, not in the result
+                if (resultCode == RESULT_OK) picked = new Uri[]{photoUri};
+                photoUri = null;
+            } else if (resultCode == RESULT_OK && data != null) {
                 if (data.getClipData() != null) {
                     picked = new Uri[data.getClipData().getItemCount()];
                     for (int k = 0; k < picked.length; k++) picked[k] = data.getClipData().getItemAt(k).getUri();
@@ -366,6 +565,22 @@ public class MainActivity extends Activity {
                 }
             }
             cb.onReceiveValue(picked);
+            return;
+        }
+        if (requestCode == REQ_LOCK) {
+            if (resultCode == RESULT_OK) unlock();
+            return;
+        }
+        if (requestCode == REQ_AUDIO_FILE) {
+            String[] t = pendingTranscribe;
+            pendingTranscribe = null;
+            if (t == null) return;
+            if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+                emit("transcribed", "{\"id\":" + JSONObject.quote(t[0]) + ",\"ok\":false,\"error\":\"ไม่ได้เลือกไฟล์\"}");
+                return;
+            }
+            Uri audio = data.getData();
+            io.execute(() -> transcribe(t, audio));
             return;
         }
         if (requestCode != REQ_SAVE) return;
@@ -391,6 +606,19 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         visible = this;
+        if (media != null) media.setActive(true);
+        // Locked again after 30 seconds away (or on every start).
+        if (lockOn() && (!unlocked || System.currentTimeMillis() - leftAt > 30_000)) {
+            unlocked = false;
+            // Ask once when the cover goes up; after a cancel the cover stays and its button asks again.
+            if (lockView.getVisibility() != android.view.View.VISIBLE || !lockAsked) {
+                lockView.setVisibility(android.view.View.VISIBLE);
+                lockAsked = true;
+                main.postDelayed(this::askUnlock, 300);
+            }
+        } else if (!lockOn()) {
+            lockView.setVisibility(android.view.View.GONE);
+        }
         // Wake word was on but its service is gone (force close or update): start it again while on screen.
         if (WakeWordService.enabled(this) && !WakeWordService.running
                 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
@@ -403,6 +631,62 @@ public class MainActivity extends Activity {
             Updater.install(this, apk);
         }
         if (pageReady) emit("resume", "null");
+    }
+
+    /**
+     * Sends an audio file to the provider's /audio/transcriptions (OpenAI Whisper style, also Groq and others)
+     * and hands the text to the page. t = {id, base url, key, model}. Only https servers, at most 25 MB.
+     */
+    private void transcribe(String[] t, Uri audio) {
+        JSONObject out = new JSONObject();
+        try {
+            out.put("id", t[0]);
+            String base = t[1].replaceAll("/+$", "");
+            if (!base.startsWith("https://")) throw new Exception("ที่อยู่ API ต้องขึ้นต้นด้วย https://");
+            byte[] data;
+            try (java.io.InputStream in = getContentResolver().openInputStream(audio)) {
+                if (in == null) throw new Exception("เปิดไฟล์เสียงไม่ได้");
+                data = slurp(in);
+            }
+            if (data.length > 25 * 1024 * 1024) throw new Exception("ไฟล์ใหญ่เกิน 25 MB ตัดเป็นช่วงสั้นลงก่อน");
+            String name = "audio";
+            try (android.database.Cursor c = getContentResolver().query(audio, new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                if (c != null && c.moveToFirst() && c.getString(0) != null) name = c.getString(0);
+            } catch (Exception ignored) {}
+            String boundary = "----nassistant" + System.currentTimeMillis();
+            java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(base + "/audio/transcriptions").openConnection();
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(10 * 60 * 1000);
+            c.setRequestMethod("POST");
+            c.setDoOutput(true);
+            c.setRequestProperty("Authorization", "Bearer " + t[2]);
+            c.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
+            try (OutputStream os = c.getOutputStream()) {
+                String head = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\n" + t[3] + "\r\n"
+                        + "--" + boundary + "\r\nContent-Disposition: form-data; name=\"language\"\r\n\r\nth\r\n"
+                        + "--" + boundary + "\r\nContent-Disposition: form-data; name=\"response_format\"\r\n\r\njson\r\n"
+                        + "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" + name.replace("\"", "") + "\"\r\n"
+                        + "Content-Type: application/octet-stream\r\n\r\n";
+                os.write(head.getBytes(StandardCharsets.UTF_8));
+                os.write(data);
+                os.write(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+            }
+            int status = c.getResponseCode();
+            java.io.InputStream in = status >= 400 ? c.getErrorStream() : c.getInputStream();
+            String body = in == null ? "" : new String(slurp(in), StandardCharsets.UTF_8);
+            JSONObject j;
+            try { j = new JSONObject(body); } catch (Exception e) { j = new JSONObject(); }
+            if (status >= 400) {
+                String msg = j.optJSONObject("error") != null ? j.optJSONObject("error").optString("message") : body;
+                throw new Exception("เซิร์ฟเวอร์ตอบรหัส " + status + (msg.isEmpty() ? "" : ": " + msg));
+            }
+            out.put("ok", true);
+            out.put("text", j.optString("text", body));
+            out.put("name", name);
+        } catch (Exception e) {
+            try { out.put("ok", false); out.put("error", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+        }
+        emit("transcribed", out.toString());
     }
 
     /** Methods the page can call as window.Android.* */
@@ -539,7 +823,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void liveMode(String mode) {
             main.post(() -> {
-                boolean echo = !"ai".equals(mode);
+                boolean echo = "echo".equals(mode); // "ai" and "translate": the page answers
                 liveEcho = echo;
                 if (live != null) live.setEcho(echo);
             });
@@ -556,6 +840,21 @@ public class MainActivity extends Activity {
         public void liveSetRate(double rate) {
             liveRateValue = (float) rate;
             main.post(() -> { if (live != null) live.setRate(liveRateValue); });
+        }
+
+        /** Silent replies (text only, the microphone stays open). */
+        @JavascriptInterface
+        public void liveSetMuted(boolean m) {
+            liveMuted = m;
+            main.post(() -> { if (live != null) live.setReplyMuted(liveMuted); });
+        }
+
+        /** Listening and speaking languages, e.g. "en-US" and "th-TH" for translation mode; empty: Thai. */
+        @JavascriptInterface
+        public void liveSetLanguages(String listen, String speak) {
+            liveListenLang = listen == null || listen.isEmpty() ? "th-TH" : listen;
+            liveSpeakLang = speak == null ? "" : speak;
+            main.post(() -> { if (live != null) live.setLanguages(liveListenLang, liveSpeakLang); });
         }
 
         @JavascriptInterface
@@ -720,9 +1019,29 @@ public class MainActivity extends Activity {
          */
         @JavascriptInterface
         public String writeTextFile(String name, String text) {
+            return writeFile(name, text) == null ? "" : android.os.Environment.DIRECTORY_DOCUMENTS + "/N-assistant/" + name;
+        }
+
+        /**
+         * Writes a text file in Documents/N-assistant/ and returns its content URI, or null.
+         * The URI is remembered: after the app's data is cleared or the app is reinstalled, Android no longer counts the
+         * old file as this app's (it cannot even see it), so a new file is made, which Android may name "name (1).json".
+         * Looking a file up by its name alone then fails, so the URI is what finds it again.
+         */
+        private Uri writeFile(String name, String text) {
             String folder = android.os.Environment.DIRECTORY_DOCUMENTS + "/N-assistant/";
+            android.content.SharedPreferences prefs = getSharedPreferences("textFiles", MODE_PRIVATE);
+            android.content.ContentResolver cr = getContentResolver();
+            byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+            String known = prefs.getString(name, null);
+            if (known != null) {
+                Uri uri = Uri.parse(known);
+                try (OutputStream os = cr.openOutputStream(uri, "wt")) {
+                    if (os != null) { os.write(bytes); return uri; }
+                } catch (Exception gone) { /* deleted, or no longer this app's: make a new one */ }
+                prefs.edit().remove(name).apply();
+            }
             try {
-                android.content.ContentResolver cr = getContentResolver();
                 Uri files = android.provider.MediaStore.Files.getContentUri("external");
                 Uri uri = null;
                 try (android.database.Cursor c = cr.query(files, new String[]{android.provider.MediaStore.MediaColumns._ID},
@@ -733,19 +1052,54 @@ public class MainActivity extends Activity {
                 if (uri == null) {
                     android.content.ContentValues v = new android.content.ContentValues();
                     v.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name);
-                    v.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "text/markdown");
+                    // The MIME type must match the extension: Android adds the extension of the type otherwise
+                    // ("ข้อมูล N-assistant.json" saved as text/markdown became "….json.md", a new "(N)" copy each time).
+                    v.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mimeOf(name));
                     v.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, folder);
                     uri = cr.insert(files, v);
                 }
-                if (uri == null) return "";
+                if (uri == null) return null;
                 try (OutputStream os = cr.openOutputStream(uri, "wt")) {
-                    if (os == null) return "";
-                    os.write(text.getBytes(StandardCharsets.UTF_8));
+                    if (os == null) return null;
+                    os.write(bytes);
                 }
-                return folder + name;
+                prefs.edit().putString(name, uri.toString()).apply();
+                return uri;
             } catch (Exception e) {
-                return "";
+                return null;
             }
+        }
+
+        private String mimeOf(String name) {
+            String n = name.toLowerCase(java.util.Locale.ROOT);
+            return n.endsWith(".json") ? "application/json" : n.endsWith(".md") ? "text/markdown" : "text/plain";
+        }
+
+        /**
+         * Deletes this app's extra copies of a file in Documents/N-assistant ("name.json.md", "name.json (3).md",
+         * "name (2).json") made by the old MIME bug, keeping the file just written. Android shows the app only its own
+         * files here, so files of an earlier install are never touched.
+         */
+        private void dropCopies(String name, Uri keep) {
+            try {
+                int dot = name.lastIndexOf('.');
+                String base = dot > 0 ? name.substring(0, dot) : name;
+                long keepId = android.content.ContentUris.parseId(keep);
+                android.content.ContentResolver cr = getContentResolver();
+                Uri files = android.provider.MediaStore.Files.getContentUri("external");
+                try (android.database.Cursor c = cr.query(files, new String[]{android.provider.MediaStore.MediaColumns._ID, android.provider.MediaStore.MediaColumns.DISPLAY_NAME},
+                        android.provider.MediaStore.MediaColumns.RELATIVE_PATH + "=? AND " + android.provider.MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ?",
+                        new String[]{android.os.Environment.DIRECTORY_DOCUMENTS + "/N-assistant/", base + "%"}, null)) {
+                    String copy = " [(][0-9]+[)][.].+"; // " (3).md"
+                    while (c != null && c.moveToNext()) {
+                        String n = c.getString(1);
+                        if (n == null || c.getLong(0) == keepId) continue;
+                        if (n.equals(name) || n.startsWith(name + ".") || n.matches(java.util.regex.Pattern.quote(base) + copy)
+                                || n.matches(java.util.regex.Pattern.quote(name) + copy))
+                            cr.delete(android.content.ContentUris.withAppendedId(files, c.getLong(0)), null, null);
+                    }
+                }
+            } catch (Exception ignored) {}
         }
 
         /** Android's own uninstall prompt for this app. */
@@ -797,6 +1151,12 @@ public class MainActivity extends Activity {
          * Wikipedia (Thai) for Live: the best matching article's opening paragraph. Answered as "wiki" with
          * {id, title, extract}; an empty extract means nothing was found.
          */
+        /**
+         * Wikipedia asks every app to name itself with a way to reach its maker. Without one, its 2026 limits refuse an
+         * app after about 10 requests from the same address (HTTP 429), and phones often share one address.
+         */
+        static final String WEB_AGENT = "N-assistant/1.0 (https://github.com/norrawitro/N-assistant)";
+
         @JavascriptInterface
         public void wikiSearch(String id, String query) {
             io.execute(() -> {
@@ -808,7 +1168,7 @@ public class MainActivity extends Activity {
                     java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
                     c.setConnectTimeout(6000);
                     c.setReadTimeout(8000);
-                    c.setRequestProperty("User-Agent", "N-assistant/1.0 (personal assistant app)");
+                    c.setRequestProperty("User-Agent", WEB_AGENT);
                     JSONObject root = new JSONObject(new String(slurp(c.getInputStream()), StandardCharsets.UTF_8));
                     JSONObject q = root.optJSONObject("query");
                     JSONObject pages = q == null ? null : q.optJSONObject("pages");
@@ -837,14 +1197,16 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void webSearch(String id, String query, String template) {
             io.execute(() -> {
-                String title = "", text = "";
+                String title = "", text = "", error = "";
                 try {
                     String url = template.replace("{q}", java.net.URLEncoder.encode(query, "UTF-8"));
                     if (!url.startsWith("https://")) throw new Exception("only https");
                     java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
                     c.setConnectTimeout(6000);
                     c.setReadTimeout(8000);
-                    c.setRequestProperty("User-Agent", "N-assistant/1.0 (personal assistant app)");
+                    c.setRequestProperty("User-Agent", WEB_AGENT);
+                    int code = c.getResponseCode();
+                    if (code != 200) throw new Exception(code == 429 ? "busy" : "http " + code);
                     String body = new String(slurp(c.getInputStream()), StandardCharsets.UTF_8);
                     if (body.trim().startsWith("{")) {
                         JSONObject root = new JSONObject(body);
@@ -865,12 +1227,17 @@ public class MainActivity extends Activity {
                                 .replaceAll("<[^>]+>", " ").replace("&nbsp;", " ").replaceAll("\\s+", " ").trim();
                         if (text.length() > 1500) text = text.substring(0, 1500);
                     }
-                } catch (Exception ignored) {} // no network, or the site refused: the page moves on to the next source
+                } catch (java.net.UnknownHostException | java.net.SocketTimeoutException | java.net.ConnectException e) {
+                    error = "net"; // no network: the page moves on and says so if nothing else works
+                } catch (Exception e) {
+                    error = e.getMessage() == null ? "error" : e.getMessage(); // e.g. "busy" (429: too many requests)
+                }
                 JSONObject out = new JSONObject();
                 try {
                     out.put("id", id);
                     out.put("title", title);
                     out.put("extract", text);
+                    out.put("error", error);
                 } catch (Exception ignored) {}
                 emit("web", out.toString());
             });
@@ -881,7 +1248,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void saveDataFile(String json) {
-            io.execute(() -> writeTextFile(DATA_NAME, json));
+            io.execute(() -> { Uri u = writeFile(DATA_NAME, json); if (u != null) dropCopies(DATA_NAME, u); });
         }
 
         /** The saved data, or "" when there is none (for example after a fresh install). */
@@ -890,11 +1257,24 @@ public class MainActivity extends Activity {
             try {
                 android.content.ContentResolver cr = getContentResolver();
                 android.net.Uri files = android.provider.MediaStore.Files.getContentUri("external");
-                android.net.Uri uri = null;
-                try (android.database.Cursor c = cr.query(files, new String[]{android.provider.MediaStore.MediaColumns._ID},
+                String known = getSharedPreferences("textFiles", MODE_PRIVATE).getString(DATA_NAME, null);
+                android.net.Uri uri = known == null ? null : android.net.Uri.parse(known);
+                if (uri != null) {
+                    try (java.io.InputStream in = cr.openInputStream(uri)) {
+                        if (in != null) return new String(slurp(in), StandardCharsets.UTF_8);
+                    } catch (Exception gone) { uri = null; }
+                }
+                if (uri == null) try (android.database.Cursor c = cr.query(files, new String[]{android.provider.MediaStore.MediaColumns._ID},
                         android.provider.MediaStore.MediaColumns.RELATIVE_PATH + "=? AND " + android.provider.MediaStore.MediaColumns.DISPLAY_NAME + "=?",
                         new String[]{"Documents/N-assistant/", DATA_NAME}, null)) {
                     if (c != null && c.moveToFirst()) uri = android.content.ContentUris.withAppendedId(files, c.getLong(0));
+                }
+                if (uri == null) { // saved by 1.0.93 or older under a wrong name ("….json.md", "… (N).md"): take the newest
+                    try (android.database.Cursor c = cr.query(files, new String[]{android.provider.MediaStore.MediaColumns._ID},
+                            android.provider.MediaStore.MediaColumns.RELATIVE_PATH + "=? AND " + android.provider.MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ?",
+                            new String[]{"Documents/N-assistant/", DATA_NAME + "%"}, android.provider.MediaStore.MediaColumns.DATE_MODIFIED + " DESC")) {
+                        if (c != null && c.moveToFirst()) uri = android.content.ContentUris.withAppendedId(files, c.getLong(0));
+                    }
                 }
                 if (uri == null) return "";
                 try (java.io.InputStream in = cr.openInputStream(uri)) {
@@ -947,6 +1327,21 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void liveReadStop() {
             main.post(() -> { if (live != null) live.stopReading(); });
+        }
+
+        /**
+         * The refresh button: restarts the app's screen and its voice (Live, reading aloud) when something misbehaves.
+         * Only the running parts are restarted. Everything kept on the phone (the page's storage, settings, keys,
+         * reminders, the AI's pending answers) stays as it is, and the page loads again from it.
+         */
+        @JavascriptInterface
+        public void restartApp() {
+            main.post(() -> {
+                watchCopiesForLive(false);
+                if (live != null) live.stop();
+                ReadAloudService.stop(MainActivity.this);
+                recreate(); // onDestroy() and onCreate() run again with a new page; nothing is deleted
+            });
         }
 
         @JavascriptInterface
@@ -1030,6 +1425,275 @@ public class MainActivity extends Activity {
                 }
                 emit("local", out.toString());
             });
+        }
+
+        // ---------- keys kept encrypted by the Android Keystore ----------
+        @JavascriptInterface
+        public String secretGet(String name) { return Secrets.get(MainActivity.this, name); }
+
+        @JavascriptInterface
+        public boolean secretPut(String name, String value) { return Secrets.put(MainActivity.this, name, value); }
+
+        @JavascriptInterface
+        public String secretNames() { return Secrets.names(MainActivity.this); }
+
+        // ---------- app lock ----------
+        @JavascriptInterface
+        public String lockState() {
+            android.app.KeyguardManager km = getSystemService(android.app.KeyguardManager.class);
+            return "{\"on\":" + lockOn() + ",\"secure\":" + (km != null && km.isDeviceSecure()) + "}";
+        }
+
+        @JavascriptInterface
+        public void setLock(boolean on) {
+            lockPrefs().edit().putBoolean("on", on).apply();
+            if (on) unlocked = true; // turning it on does not lock the person out right now
+        }
+
+        // ---------- errors kept on the phone ----------
+        @JavascriptInterface
+        public String errorLog() { return CrashLog.read(MainActivity.this); }
+
+        @JavascriptInterface
+        public void logError(String text) { CrashLog.note(MainActivity.this, "page: " + text); }
+
+        @JavascriptInterface
+        public void clearErrorLog() { CrashLog.clear(MainActivity.this); }
+
+        // ---------- Live: room, voice, offline, barge-in, Bluetooth headset ----------
+        @JavascriptInterface
+        public void liveSetSilence(int ms, double margin) {
+            quietMs = ms;
+            marginDb = (float) margin;
+            main.post(() -> { if (live != null) live.setSilence(quietMs, marginDb); });
+        }
+
+        /** The word that ends what the person says ("ทราบแล้วเปลี่ยน"); empty turns it off. */
+        @JavascriptInterface
+        public void liveSetEndWord(String word) {
+            endWord = word == null ? "" : word;
+            main.post(() -> { if (live != null) live.setEndWord(endWord); });
+        }
+
+        @JavascriptInterface
+        public void liveSetOffline(boolean on) {
+            preferOffline = on;
+            WakeWordService.prefs(MainActivity.this).edit().putBoolean("offline", on).apply();
+            main.post(() -> { if (live != null) live.setPreferOffline(on); });
+        }
+
+        @JavascriptInterface
+        public void liveSayWith(String text, double rate, double pitch) {
+            main.post(() -> {
+                if (live == null) return;
+                live.setRate((float) rate);
+                live.setPitch((float) pitch);
+                live.answer(text);
+            });
+        }
+
+        @JavascriptInterface
+        public void liveSetVoice(String name) {
+            voiceName = name == null ? "" : name;
+            main.post(() -> { if (live != null) live.setVoice(voiceName); });
+        }
+
+        @JavascriptInterface
+        public String liveVoices() { return live == null ? "[]" : live.voices(); }
+
+        @JavascriptInterface
+        public boolean liveSpeaking() { return live != null && live.isOn() && live.isSpeaking(); }
+
+        /** Push-to-talk: send what was said now (the Live button tapped again). false: nothing heard yet. */
+        @JavascriptInterface
+        public boolean liveSendNow() {
+            java.util.concurrent.FutureTask<Boolean> t = new java.util.concurrent.FutureTask<>(() -> live != null && live.sendNow());
+            main.post(t);
+            try { return t.get(2, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception e) { return false; }
+        }
+
+        @JavascriptInterface
+        public void liveInterrupt() { main.post(() -> { if (live != null) live.interrupt(); }); }
+
+        /** Uses the Bluetooth headset's microphone and speaker for Live (true), or the phone's own (false). */
+        @JavascriptInterface
+        public String setBluetoothMic(boolean on) {
+            android.media.AudioManager am = getSystemService(android.media.AudioManager.class);
+            if (am == null) return "no_audio";
+            try {
+                if (Build.VERSION.SDK_INT >= 31) {
+                    if (!on) { am.clearCommunicationDevice(); return "off"; }
+                    for (android.media.AudioDeviceInfo d : am.getAvailableCommunicationDevices()) {
+                        if (d.getType() == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                                || (Build.VERSION.SDK_INT >= 33 && d.getType() == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET)) {
+                            return am.setCommunicationDevice(d) ? "on" : "failed";
+                        }
+                    }
+                    return "no_headset";
+                }
+                //noinspection deprecation
+                if (on) { am.startBluetoothSco(); am.setBluetoothScoOn(true); return "on"; }
+                //noinspection deprecation
+                am.setBluetoothScoOn(false);
+                //noinspection deprecation
+                am.stopBluetoothSco();
+                return "off";
+            } catch (Exception e) {
+                return "failed: " + e.getMessage();
+            }
+        }
+
+        // ---------- driving mode ----------
+        @JavascriptInterface
+        public void keepScreenOn(boolean on) {
+            main.post(() -> {
+                if (on) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            });
+        }
+
+        // ---------- permissions asked one at a time, with the reason shown first (first-run steps) ----------
+        @JavascriptInterface
+        public void askNotifications() {
+            main.post(() -> {
+                if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                    requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF);
+                else emit("perm", "{\"name\":\"notifications\",\"ok\":true}");
+            });
+        }
+
+        @JavascriptInterface
+        public void askMic() {
+            main.post(() -> {
+                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+                    requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC_ONLY);
+                else emit("perm", "{\"name\":\"mic\",\"ok\":true}");
+            });
+        }
+
+        @JavascriptInterface
+        public String permissions() {
+            return "{\"mic\":" + (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+                    + ",\"notifications\":" + (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
+                    + ",\"calendar\":" + (checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED) + "}";
+        }
+
+        @JavascriptInterface
+        public void openAppSettings() {
+            main.post(() -> {
+                try { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); }
+                catch (Exception ignored) {}
+            });
+        }
+
+        // ---------- calendar: today's events for the morning summary ----------
+        @JavascriptInterface
+        public void askCalendar() {
+            main.post(() -> {
+                if (checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED) emit("calendarPerm", "true");
+                else requestPermissions(new String[]{Manifest.permission.READ_CALENDAR}, REQ_CAL);
+            });
+        }
+
+        /** Today's events from the phone's calendars: [{title, start, end, allDay}] ("[]" without permission). */
+        @JavascriptInterface
+        public String calendarToday() {
+            org.json.JSONArray a = new org.json.JSONArray();
+            if (checkSelfPermission(Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) return "[]";
+            java.util.Calendar c0 = java.util.Calendar.getInstance();
+            c0.set(java.util.Calendar.HOUR_OF_DAY, 0); c0.set(java.util.Calendar.MINUTE, 0); c0.set(java.util.Calendar.SECOND, 0); c0.set(java.util.Calendar.MILLISECOND, 0);
+            long start = c0.getTimeInMillis(), end = start + 24L * 3600 * 1000;
+            Uri.Builder b = android.provider.CalendarContract.Instances.CONTENT_URI.buildUpon();
+            android.content.ContentUris.appendId(b, start);
+            android.content.ContentUris.appendId(b, end);
+            String[] cols = {android.provider.CalendarContract.Instances.TITLE, android.provider.CalendarContract.Instances.BEGIN,
+                    android.provider.CalendarContract.Instances.END, android.provider.CalendarContract.Instances.ALL_DAY};
+            try (android.database.Cursor cur = getContentResolver().query(b.build(), cols, null, null,
+                    android.provider.CalendarContract.Instances.BEGIN + " ASC")) {
+                while (cur != null && cur.moveToNext() && a.length() < 30) {
+                    JSONObject o = new JSONObject();
+                    o.put("title", cur.getString(0) == null ? "" : cur.getString(0));
+                    o.put("start", cur.getLong(1));
+                    o.put("end", cur.getLong(2));
+                    o.put("allDay", cur.getInt(3) == 1);
+                    a.put(o);
+                }
+            } catch (Exception e) {
+                CrashLog.note(MainActivity.this, "calendar: " + e);
+            }
+            return a.toString();
+        }
+
+        // ---------- long audio file to text (Whisper-style API of the chosen provider) ----------
+        @JavascriptInterface
+        public void transcribeFile(String id, String url, String key, String model) {
+            main.post(() -> {
+                pendingTranscribe = new String[]{id, url, key, model};
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("audio/*");
+                try { startActivityForResult(i, REQ_AUDIO_FILE); }
+                catch (Exception e) {
+                    pendingTranscribe = null;
+                    emit("transcribed", "{\"id\":" + JSONObject.quote(id) + ",\"ok\":false,\"error\":\"เปิดหน้าเลือกไฟล์ไม่ได้\"}");
+                }
+            });
+        }
+
+        // ---------- notification reply (watch / car): the request the reply is filled into ----------
+        @JavascriptInterface
+        public void setReplyTemplate(String jobJson) {
+            AiService.prefs(MainActivity.this).edit().putString("replyTemplate", jobJson == null ? "" : jobJson).apply();
+        }
+
+        // ---------- everything the app keeps, and deleting it ----------
+        /** Files the app wrote in Documents/N-assistant (backups, memory, data file): [{name, path, size}]. */
+        @JavascriptInterface
+        public String appFiles() {
+            org.json.JSONArray a = new org.json.JSONArray();
+            try {
+                android.net.Uri files = android.provider.MediaStore.Files.getContentUri("external");
+                try (android.database.Cursor c = getContentResolver().query(files,
+                        new String[]{android.provider.MediaStore.MediaColumns.DISPLAY_NAME, android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.provider.MediaStore.MediaColumns.SIZE},
+                        android.provider.MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ?", new String[]{"Documents/N-assistant/%"}, null)) {
+                    while (c != null && c.moveToNext()) {
+                        JSONObject o = new JSONObject();
+                        o.put("name", c.getString(0));
+                        o.put("path", c.getString(1));
+                        o.put("size", c.getLong(2));
+                        a.put(o);
+                    }
+                }
+            } catch (Exception e) {
+                CrashLog.note(MainActivity.this, "appFiles: " + e);
+            }
+            return a.toString();
+        }
+
+        /**
+         * Deletes what the app keeps outside the page: alarms, reminders, AI results, place rules, keys, the error log
+         * and (when files is true) the files it wrote in Documents/N-assistant. Returns how many files were deleted.
+         */
+        @JavascriptInterface
+        public int wipeNative(boolean files) {
+            int n = 0;
+            try { AlarmScheduler.save(MainActivity.this, "06:30", false, "19:30", false); } catch (Exception ignored) {}
+            try { Reminders.save(MainActivity.this, "[]"); } catch (Exception ignored) {}
+            try { PlaceEvents.saveRules(MainActivity.this, "[]"); } catch (Exception ignored) {}
+            try { WakeWordService.stop(MainActivity.this); } catch (Exception ignored) {}
+            try { ReadAloudService.setAuto(MainActivity.this, false, 1f); } catch (Exception ignored) {}
+            AiService.prefs(MainActivity.this).edit().clear().apply();
+            Secrets.clear(MainActivity.this);
+            CrashLog.clear(MainActivity.this);
+            lockPrefs().edit().clear().apply();
+            if (files) {
+                try {
+                    android.net.Uri all = android.provider.MediaStore.Files.getContentUri("external");
+                    n = getContentResolver().delete(all, android.provider.MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ?",
+                            new String[]{"Documents/N-assistant/%"});
+                } catch (Exception e) {
+                    CrashLog.note(MainActivity.this, "wipe files: " + e);
+                }
+            }
+            return n;
         }
 
         @JavascriptInterface

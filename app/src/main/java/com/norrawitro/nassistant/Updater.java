@@ -40,7 +40,20 @@ public final class Updater {
 
     /** Returns {available, current, latest, versionCode, notes, url, page} describing the newest release. */
     public static JSONObject check() throws Exception {
-        HttpURLConnection c = open("https://api.github.com/repos/" + BuildConfig.UPDATE_REPO + "/releases/latest");
+        if (BuildConfig.UPDATE_REPO.isEmpty()) {
+            // A test build: it is signed with another key, so the real app's releases could not install over it.
+            JSONObject off = new JSONObject();
+            off.put("current", BuildConfig.VERSION_NAME);
+            off.put("currentCode", BuildConfig.VERSION_CODE);
+            off.put("available", false);
+            off.put("message", "รุ่นทดสอบ: ปิดการตรวจอัปเดต (อัปเดตด้วยการติดตั้ง APK รุ่นทดสอบใหม่)");
+            return off;
+        }
+        boolean beta = "beta".equals(BuildConfig.UPDATE_CHANNEL);
+        // The beta channel has its own releases (pre-releases tagged beta-v1.0.N); the real app only sees "latest",
+        // which GitHub never sets to a pre-release, so the two channels never offer each other's APK.
+        HttpURLConnection c = open("https://api.github.com/repos/" + BuildConfig.UPDATE_REPO
+                + (beta ? "/releases?per_page=30" : "/releases/latest"));
         c.setRequestProperty("Accept", "application/vnd.github+json");
         int code = c.getResponseCode();
         JSONObject out = new JSONObject();
@@ -52,7 +65,21 @@ public final class Updater {
             return out;
         }
         if (code != 200) throw new Exception("GitHub ตอบกลับรหัส " + code);
-        JSONObject rel = new JSONObject(readAll(c.getInputStream()));
+        JSONObject rel = null;
+        if (beta) {
+            JSONArray all = new JSONArray(readAll(c.getInputStream()));
+            for (int i = 0; i < all.length() && rel == null; i++) {
+                JSONObject r = all.getJSONObject(i);
+                if (r.optBoolean("prerelease") && !r.optBoolean("draft") && r.optString("tag_name").startsWith("beta-")) rel = r;
+            }
+            if (rel == null) {
+                out.put("available", false);
+                out.put("message", "รุ่นทดสอบ: ยังไม่มีรุ่นทดสอบที่เผยแพร่");
+                return out;
+            }
+        } else {
+            rel = new JSONObject(readAll(c.getInputStream()));
+        }
         String tag = rel.optString("tag_name", "");
         int latestCode = parseCode(tag);
         String apkUrl = null;
@@ -63,7 +90,7 @@ public final class Updater {
                 if (a.optString("name").endsWith(".apk")) { apkUrl = a.optString("browser_download_url"); break; }
             }
         }
-        out.put("latest", tag.startsWith("v") ? tag.substring(1) : tag);
+        out.put("latest", tag.replaceFirst("^beta-", "").replaceFirst("^v", "") + (beta ? "-test" : ""));
         out.put("latestCode", latestCode);
         out.put("notes", rel.optString("body", ""));
         out.put("page", rel.optString("html_url", ""));
@@ -74,6 +101,7 @@ public final class Updater {
 
     /** Older releases that have an APK, newest first: [{version, versionCode, url, name, date}]. */
     public static org.json.JSONArray olderReleases() throws Exception {
+        if (BuildConfig.UPDATE_REPO.isEmpty() || "beta".equals(BuildConfig.UPDATE_CHANNEL)) return new org.json.JSONArray();
         HttpURLConnection c = open("https://api.github.com/repos/" + BuildConfig.UPDATE_REPO + "/releases?per_page=40");
         c.setRequestProperty("Accept", "application/vnd.github+json");
         int code = c.getResponseCode();

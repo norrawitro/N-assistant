@@ -35,8 +35,9 @@ public class Reminders extends BroadcastReceiver {
             JSONArray prev = new JSONArray(old);
             for (int i = 0; i < prev.length(); i++) cancel(c, prev.getJSONObject(i).optString("id"));
         } catch (Exception ignored) {}
-        p.edit().putString("list", json).apply();
+        p.edit().putString("list", json).commit();
         rescheduleAll(c);
+        NextWidget.refresh(c);
     }
 
     public static void rescheduleAll(Context c) {
