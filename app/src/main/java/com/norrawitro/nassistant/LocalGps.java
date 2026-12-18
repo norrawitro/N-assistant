@@ -9,7 +9,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * N-assistant Test's own GPS (the GPS-Tracker features: route recording, places named from coordinates, arrive / leave
+ * N-assistant's own GPS (main app and Test) (the GPS-Tracker features: route recording, places named from coordinates, arrive / leave
  * place reminders, Speed alert). The prod flavor has a stub with the same methods that does nothing, so the main code
  * calls these the same way in both and prod gets no location permission.
  */

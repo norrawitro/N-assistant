@@ -888,7 +888,7 @@
   function addPlaceRule(when, place, text) { const r = { id: uid(), when, place: String(place).trim(), text: String(text).trim(), on: true, createdAt: Date.now() }; savePlaceRules([...placeRules(), r]); return r; }
   const whenLabel = w => w === "leave" ? "ออกจาก" : "ถึง";
   let where = null; // {place, at, since, places, type}
-  let gpsSt = null; // the own GPS's state (N-assistant Test only), see renderGps
+  let gpsSt = null; // the own GPS's state, see renderGps
   function readWhere() { try { where = A && A.whereNow ? JSON.parse(A.whereNow()) : null; } catch { where = null; } return where; }
   const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "เมื่อสักครู่" : m < 60 ? `${m} นาทีที่แล้ว` : m < 1440 ? `${Math.round(m / 60)} ชั่วโมงที่แล้ว` : `${Math.round(m / 1440)} วันที่แล้ว`; };
   function whereText() {
@@ -965,7 +965,7 @@
   });
   handlers.place = w => { where = w; renderPlaceRules(); };
 
-  // ---------- own GPS (N-assistant Test only): the GPS-Tracker features inside this app ----------
+  // ---------- own GPS (main app and Test since 2026-12-18): the GPS-Tracker features inside this app ----------
   function readGps() { try { gpsSt = A && A.gpsState ? JSON.parse(A.gpsState()) : null; } catch { gpsSt = null; } return gpsSt; }
   const gpsWhen = t => t ? `${hhmm(new Date(t))} (${ago(t)})` : "-";
   function renderGps(st) {

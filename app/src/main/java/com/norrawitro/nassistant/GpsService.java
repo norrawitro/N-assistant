@@ -28,7 +28,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * N-assistant Test's own GPS recording (ported from GPS-Tracker's TrackingService). While recording, an exact alarm
+ * N-assistant's own GPS recording (ported from GPS-Tracker's TrackingService). While recording, an exact alarm
  * wakes the service every interval for one fix. Each fix is written to the day's CSV, matched against the saved
  * places, and turned into arrive / leave events for N-assistant's place reminders (PlaceEvents.local). After N fixes
  * at one unnamed spot the place is named from its coordinates; only when that finds nothing is the owner asked.

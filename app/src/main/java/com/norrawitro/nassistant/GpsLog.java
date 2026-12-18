@@ -21,7 +21,7 @@ import java.util.Date;
 import java.util.Locale;
 
 /**
- * Daily route files of N-assistant Test (ported from GPS-Tracker): Documents/N-assistant-GPS/YYYY/MM/DD/YYYY-MM-DD-track.csv
+ * Daily route files of N-assistant (ported from GPS-Tracker): Documents/N-assistant-GPS/YYYY/MM/DD/YYYY-MM-DD-track.csv
  * Columns: วัน-เดือน-ปี เวลา, ละติจูด, ลองจิจูด, ชื่อสถานที่ (empty when unknown),
  * ใกล้สถานที่ (closest named place), ระยะห่าง(เมตร) (distance to it; both empty when no place is saved yet),
  * แบตเตอรี่(%) (phone battery level when the row was written, empty if unknown),
