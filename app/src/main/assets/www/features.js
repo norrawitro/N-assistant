@@ -1193,7 +1193,7 @@ ${jLines || "(ไม่มี)"}
   // reported as "feature #N". Numbers never change: new features are added at the end.
   // The test build also draws a red outline around what changed in the rounds the tester has not checked yet.
   // =====================================================================================
-  const NEW_ROUNDS = [1, 2, 3, 4, 5]; // round 1 = the tester's 10 fixes (2026-12-07), round 2 = calendar, numbers, outline, round 3 = push-to-talk, search while busy, round 4 = data file kept on the phone, round 5 = web search and Wikipedia fixed
+  const NEW_ROUNDS = [1, 2, 3, 4, 5, 6]; // round 6 = reading GPS-Tracker's plain files and the Test app getting its events; round 1 = the tester's 10 fixes (2026-12-07), round 2 = calendar, numbers, outline, round 3 = push-to-talk, search while busy, round 4 = data file kept on the phone, round 5 = web search and Wikipedia fixed
   const FEATURES = [
     { n: 1, name: "Live คุยด้วยเสียง", tab: "live", sel: "#liveSwitch", inside: true },
     { n: 2, name: "วิธีตอบ: บอท + AI / พูดซ้ำ", tab: "live", sel: "#modeAi" },
@@ -1251,6 +1251,7 @@ ${jLines || "(ไม่มี)"}
     { n: 54, name: "นำข้อมูลเดิมกลับหลังติดตั้งแอปใหม่ (ไฟล์ข้อมูล N-assistant.json)", tab: "history", sel: "#importLabel", inside: true, r: 4,
       how: "ขั้นที่ 2 ตอนเปิดแอปครั้งแรก หรือ ประวัติ › นำเข้าไฟล์ JSON" },
     { n: 55, name: "ค้นวิกิพีเดียในหน้าแชท (พิมพ์ว่า ค้นหา…)", tab: "chat", how: 'ในหน้าแชท พิมพ์ "ค้นหาในวิกิพีเดียเรื่องดาวอังคาร"', r: 5 },
+    { n: 56, name: "อ่านไฟล์ตำแหน่งและสถานที่จาก GPS-Tracker", tab: "remind", sel: "#trkPick", how: 'กด "อ่านไฟล์จาก GPS-Tracker" แล้วเลือกโฟลเดอร์ Documents/GPS-Track', r: 6 },
   ];
   const FEAT_KEY = "nassistant.feat";
   const featPrefs = () => Object.assign({ num: true, outline: true }, lsGet(FEAT_KEY, {}));

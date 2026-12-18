@@ -37,10 +37,44 @@ public class PlaceEvents extends BroadcastReceiver {
             o.put("type", p.getString("type", ""));
             o.put("since", p.getLong("since", 0));
             o.put("places", new JSONArray(p.getString("places", "[]")));
+            o.put("source", o.getLong("at") > 0 ? "live" : "");
+            fromFile(c, o);
             return o.toString();
         } catch (Exception e) {
             return "{}";
         }
+    }
+
+    /**
+     * GPS-Tracker's now.json (when the owner picked its folder) is used when it is newer than the last live event,
+     * e.g. when the live broadcast cannot reach this app. Its places fill the place picker when none came live.
+     */
+    private static void fromFile(Context c, JSONObject o) {
+        try {
+            if (TrackerFiles.tree(c) == null) return;
+            JSONObject f = TrackerFiles.read(c);
+            JSONObject now = f.optJSONObject("now");
+            if (now != null && now.optLong("at") > o.getLong("at")) {
+                boolean rec = now.optBoolean("recording", true);
+                String place = rec ? now.optString("place", "") : "";
+                if (!place.equals(o.optString("place"))) o.put("since", 0);
+                o.put("place", place);
+                o.put("at", now.optLong("at"));
+                o.put("lat", now.optDouble("lat", 0));
+                o.put("lng", now.optDouble("lng", 0));
+                o.put("type", rec ? "fix" : "stopped");
+                o.put("source", "file");
+                JSONArray names = now.optJSONArray("places");
+                if (names != null && names.length() > 0) o.put("places", names);
+            }
+            JSONArray places = f.optJSONArray("places");
+            if (o.getJSONArray("places").length() == 0 && places != null) {
+                JSONArray names = new JSONArray();
+                for (int k = 0; k < places.length(); k++) names.put(places.getJSONObject(k).optString("name"));
+                o.put("places", names);
+            }
+            if (f.opt("today") instanceof JSONObject) o.put("today", f.get("today"));
+        } catch (Exception ignored) {}
     }
 
     @Override
