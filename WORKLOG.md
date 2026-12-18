@@ -1253,3 +1253,12 @@ Report from the tester: "ฟังก์ชันค้นหาข้อมู�
   - Emulator with GPS-Tracker: 12/12 (GPS-Tracker `tests/share-files-emulator.js`).
   - Prod and Test both hold the permission when GPS-Tracker is installed.
 - **Note:** if GPS-Tracker is uninstalled, Android takes the permission back from both apps. Installing GPS-Tracker again grants it again (checked).
+
+## 2026-12-18: the Test app's line becomes the real app; GPS in the main app too
+
+- **Owner's words (2026-12-18):** the Test app is ahead of the real app, so the Test app is now the real app and work goes on from it. The owner also said to merge (#39, #40, #41) and that they will update from the app.
+- **Merged:** #39 (rounds 0-5, release v1.0.105), #40 (round 6), #41 (round 7). #40 and #41 were stacked; after each squash, main was merged into the next branch keeping the branch's content (the trees matched, so nothing changed).
+- **This change:** the own GPS (GpsService, GpsPlaces, GpsNamer, GpsLog, GpsSpeed, GpsReceiver, LocalGps) moved from `app/src/beta` to `app/src/main`, with its location permissions and components in the main manifest. The prod `LocalGps` stub is removed. Prod still declares the GPS-Tracker `PLACE_EVENTS` permission (`src/prod/AndroidManifest.xml`), the Test app only uses it.
+- **Kept:** the beta flavor (package `.test`, name "N-assistant Test", updates from `beta-v1.0.N`, WebView debugging, red outline). Both apps write route files to `Documents/N-assistant-GPS/`; if both record on the same day, Android may add a "(1)" copy.
+- **Not tested** on a real phone. CI builds both flavors; the GPS emulator test (`tests/e2e/local-gps-emulator.js`) targets the Test package.
+

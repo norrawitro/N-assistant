@@ -34,6 +34,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- Wake word: listens for a short time after the screen turns on. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- Its own GPS (the GPS-Tracker features), in both the main app and N-assistant Test since 2026-12-18. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <!-- App lock with fingerprint / face. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- Today's events for the spoken morning summary (asked only when the owner turns it on). -->
@@ -117,5 +122,10 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+        <service
+            android:name=".GpsService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
+        <receiver android:name=".GpsReceiver" android:exported="false" />
     </application>
 </manifest>

@@ -10,6 +10,6 @@ public class BootReceiver extends BroadcastReceiver {
     public void onReceive(Context c, Intent intent) {
         AlarmScheduler.rescheduleAll(c);
         Reminders.rescheduleAll(c);
-        LocalGps.onBoot(c); // N-assistant Test: resume its own GPS recording (prod: nothing)
+        LocalGps.onBoot(c); // resume its own GPS recording
     }
 }

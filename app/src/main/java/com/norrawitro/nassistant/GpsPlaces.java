@@ -10,7 +10,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Places named by N-assistant Test's own GPS (ported from GPS-Tracker's PlacesDb; reminders stay in N-assistant's
+ * Places named by N-assistant's own GPS (ported from GPS-Tracker's PlacesDb; reminders stay in N-assistant's
  * place rules). One shared helper for the whole app.
  */
 final class GpsPlaces extends SQLiteOpenHelper {
