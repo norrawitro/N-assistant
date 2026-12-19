@@ -650,6 +650,43 @@ async function clearAppData() {
     assert(r.resume === "function" && r.read === "function" && r.light === "function", JSON.stringify(r));
   });
 
+  // ---------- round 9 (2026-12-19): a long answer in the LIVE button moves up with the voice ----------
+  await check("R9-1. a long answer moves up line by line as it is spoken, to its last line", async () => {
+    await evaluate(`NApp.showTab("live"); true`);
+    await aiIdle();
+    const r = await evaluate(`(async () => {
+      const a = document.getElementById("liveA"), wait = ms => new Promise(ok => setTimeout(ok, ms));
+      const text = "เริ่มต้น " + Array.from({ length: 12 }, (_, i) => "ประโยคที่" + (i + 1) + "ของคำตอบยาวสำหรับทดสอบ").join(" ") + " จบแล้ว";
+      const visible = word => { const n = a.firstChild, i = n.data.indexOf(word), g = document.createRange(); g.setStart(n, i); g.setEnd(n, i + word.length);
+        const b = g.getBoundingClientRect(), v = a.getBoundingClientRect(); return b.top + b.height / 2 > v.top && b.top + b.height / 2 < v.bottom; };
+      NApp.showLiveText("me", "ถามยาวๆ"); NApp.showLiveText("app", text);
+      window.__native("said", { state: "start", text: "ข้อความอื่น", pos: 0, rate: 1 });
+      const other = a.classList.contains("following");
+      window.__native("said", { state: "start", text, pos: 0, rate: 1 }); await wait(100);
+      const out = { other, first: visible("เริ่มต้น"), endHidden: !visible("จบแล้ว"), tops: [], seen: [] };
+      for (const w of ["ประโยคที่4", "ประโยคที่7", "ประโยคที่10"]) {
+        window.__native("said", { state: "word", text: "", pos: text.indexOf(w), rate: 0 }); await wait(900);
+        out.tops.push(Math.round(a.scrollTop)); out.seen.push(visible(w));
+      }
+      out.firstGone = !visible("เริ่มต้น");
+      window.__native("said", { state: "done", text: "", pos: -1, rate: 0 }); await wait(900);
+      out.end = visible("จบแล้ว");
+      NApp.showLiveText("app", "คำตอบใหม่สั้นๆ"); out.reset = a.scrollTop === 0 && !a.classList.contains("following");
+      return out; })()`);
+    assert(!r.other && r.first && r.endHidden && r.firstGone && r.end && r.reset && r.seen.every(Boolean) && r.tops[0] > 0 && r.tops[1] > r.tops[0] && r.tops[2] > r.tops[1], JSON.stringify(r));
+    console.log("    scrolled:", JSON.stringify(r.tops));
+  });
+
+  await check("R9-2. a voice that does not report words: the text still moves, by the speaking speed", async () => {
+    const r = await evaluate(`(async () => {
+      const a = document.getElementById("liveA"), text = Array.from({ length: 30 }, (_, i) => "คำที่" + (i + 1)).join(" ");
+      NApp.showLiveText("app", text); window.__native("said", { state: "start", text, pos: 0, rate: 3 });
+      await new Promise(ok => setTimeout(ok, 3500)); const moved = a.scrollTop;
+      window.__native("said", { state: "stop", text: "", pos: -1, rate: 0 }); await new Promise(ok => setTimeout(ok, 700)); const at = a.scrollTop;
+      await new Promise(ok => setTimeout(ok, 1500)); return { moved, stays: a.scrollTop === at }; })()`);
+    assert(r.moved > 0 && r.stays, JSON.stringify(r));
+  });
+
   await check("delete everything", async () => {
     await evaluate(`NApp.showTab("settings"); document.getElementById("dataShow").click(); const c = document.getElementById("wipeConfirm"); c.value = "ลบทั้งหมด"; c.dispatchEvent(new Event("input")); window.alert = () => {}; setTimeout(() => document.getElementById("wipeBtn").click(), 100); true`);
     await sleep(1500);

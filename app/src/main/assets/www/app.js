@@ -204,13 +204,55 @@
   function showLiveText(kind, text, partial = false) {
     const q = $("liveQ"), a = $("liveA"); if (!q || !a) return;
     text = String(text || "").replace(/\s+/g, " ").trim();
+    const before = a.textContent;
     if (!kind) { q.textContent = ""; a.textContent = ""; a.className = "sw-a"; }
     else if (kind === "me") { q.textContent = text; q.className = "sw-q" + (partial ? " partial" : ""); if (!partial) { a.textContent = ""; a.className = "sw-a"; } }
     else if (kind === "read") { q.textContent = ""; a.textContent = text; a.className = "sw-a read"; }
     else if (kind === "note") { if (!a.textContent || a.classList.contains("note")) { a.textContent = text; a.className = "sw-a note"; } }
     else { a.textContent = text; a.className = "sw-a " + kind; }
+    if (a.textContent !== before || !a.classList.contains("following")) { stopFollow(); a.classList.remove("following"); a.style.maxHeight = ""; a.scrollTop = 0; }
     $("liveSwitch").classList.toggle("has-text", !!(q.textContent || a.textContent));
   }
+  // ---------- an answer longer than the button moves up with the voice: what was spoken leaves at the top ----------
+  let follow = null; // { map, track, timer }
+  const SAY_CPS = "nassistant.sayCps"; // the measured speed of this phone's voice, for voices that do not report words
+  function stopFollow() { if (follow) clearInterval(follow.timer); follow = null; }
+  /** Scrolls so that the line being spoken is the second one (the line before it stays for the eye). */
+  function followTo(i) {
+    const a = $("liveA"), node = a && a.firstChild; if (!node || !node.length) return;
+    const r = document.createRange(); i = Math.max(0, Math.min(i, node.length - 1));
+    r.setStart(node, i); r.setEnd(node, i + 1);
+    const box = r.getBoundingClientRect(); if (!box.height) return; // a space at the end of a line, or the page is hidden
+    const lh = parseFloat(getComputedStyle(a).lineHeight), shown = Math.round(a.clientHeight / lh);
+    const line = Math.floor((box.top + box.height / 2 - a.getBoundingClientRect().top + a.scrollTop) / lh);
+    const top = Math.max(0, Math.min((line - (shown > 1 ? 1 : 0)) * lh, a.scrollHeight - a.clientHeight));
+    if (follow && follow.top === top) return; // already going there
+    if (follow) follow.top = top;
+    a.scrollTo({ top, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }
+  handlers.said = e => {
+    const a = $("liveA"); if (!e || !a) return;
+    if (e.state === "start") {
+      stopFollow();
+      const map = NFollow.match(a.textContent, e.text); if (!map) return; // another text is on show
+      a.classList.add("following"); a.style.maxHeight = "";
+      // Whole lines only: fewer than 4 when the button has less room.
+      const lh = parseFloat(getComputedStyle(a).lineHeight), box = $("liveText");
+      for (let n = 4; n > 1 && box.scrollHeight > box.clientHeight + 1; n--) a.style.maxHeight = (n - 1) * lh + "px";
+      const track = NFollow.tracker(map.length, e.rate, +localStorage.getItem(SAY_CPS) || 0);
+      track.start(performance.now());
+      follow = { map, track, top: -1, timer: setInterval(() => { if (follow) followTo(follow.map[follow.track.at(performance.now())]); }, 300) };
+      followTo(map[0]);
+    }
+    else if (!follow) return;
+    else if (e.state === "word") { const now = performance.now(); follow.track.word(e.pos, now); followTo(follow.map[follow.track.at(now)]); }
+    else if (e.state === "done") {
+      const cps = follow.track.finish(performance.now()), old = +localStorage.getItem(SAY_CPS) || cps;
+      if (cps) try { localStorage.setItem(SAY_CPS, ((cps + old) / 2).toFixed(1)); } catch {}
+      followTo(follow.map[follow.map.length - 1]); stopFollow();
+    }
+    else if (e.state === "stop") stopFollow(); // interrupted: the text stays where the voice stopped
+  };
   const liveTextIsRead = () => { const a = $("liveA"); return !!(a && a.classList.contains("read")); };
   $("convoSearch").addEventListener("input", renderConvo);
   $("convoClear").addEventListener("click", () => { if (convo.length && confirm("ล้างบันทึกการสนทนาทั้งหมด?")) { convo = []; saveConvo(); renderConvo(); } });
@@ -224,7 +266,7 @@
     if (message) $("liveStatus").textContent = message;
     else if (!on) $("liveStatus").textContent = "ปิด Live อยู่";
     if (!on || state !== "listening") { $("livePartial").textContent = ""; $("liveSwitch").classList.remove("hearing"); }
-    if (!on) $("micInfo").textContent = "";
+    if (!on) { $("micInfo").textContent = ""; if (!readPlaying) stopFollow(); }
   }
   // Push-to-talk (Settings, on by default): the first tap opens Live, a tap while listening sends what was said at
   // once (no waiting for the pause), and a long press turns Live off. Without it a tap turns Live off as before.
@@ -1414,7 +1456,7 @@
     if (kind === "bot" && botPrefix) { text = botPrefix + text; botPrefix = ""; }
     addConvo(kind, text, extra);
     if (repliesMuted()) { if (liveOn() && A && A.liveSay) A.liveSay(""); return; } // text only: nothing is synthesized or played
-    const spoken = text.replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " "); // web addresses are not read aloud
+    const spoken = NFollow.spoken(text).text; // web addresses are not read aloud
     const style = hooks.sayStyle ? hooks.sayStyle(kind) : null; // the bot and the AI can have their own speed and pitch
     if (liveOn() && A && style && A.liveSayWith) A.liveSayWith(spoken, style.rate, style.pitch);
     else if (liveOn() && A && A.liveSay) A.liveSay(spoken);

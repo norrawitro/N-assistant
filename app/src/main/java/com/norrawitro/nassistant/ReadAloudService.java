@@ -207,11 +207,19 @@ public class ReadAloudService extends Service implements TextToSpeech.OnInitList
             tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                 @Override public void onStart(String id) {
                     int[] p = parse(id); if (p == null) return;
-                    main.post(() -> { if (p[0] == session) { index = p[1]; emit("playing", p[1], null); updateNotification(); } });
+                    main.post(() -> { if (p[0] == session) { index = p[1]; emit("playing", p[1], null); MainActivity.saidEvent("start", sentences.get(p[1]).trim(), 0, rate); updateNotification(); } });
+                }
+                @Override public void onRangeStart(String id, int start, int end, int frame) {
+                    int[] p = parse(id); if (p == null) return;
+                    main.post(() -> { if (p[0] == session && p[1] == index) MainActivity.saidEvent("word", "", start, 0); });
                 }
                 @Override public void onDone(String id) {
                     int[] p = parse(id); if (p == null) return;
-                    main.post(() -> { if (p[0] == session && p[1] >= sentences.size() - 1) finish("done"); });
+                    main.post(() -> {
+                        if (p[0] != session) return;
+                        MainActivity.saidEvent("done", "", -1, 0);
+                        if (p[1] >= sentences.size() - 1) finish("done");
+                    });
                 }
                 @Override public void onError(String id) {
                     int[] p = parse(id); if (p == null) return;
