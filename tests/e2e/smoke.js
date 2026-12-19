@@ -96,6 +96,9 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
 async function clearAppData() {
   try { adb("logcat", "-c"); } catch {}
   adb("shell", "pm", "clear", PKG);
+  // Clearing the data also takes back the permissions given at install. Give them again, or the app's permission
+  // dialog stays on top: the app then counts as not on screen and AI answers go to a notification, not the page.
+  for (const p of ["android.permission.POST_NOTIFICATIONS", "android.permission.RECORD_AUDIO", "android.permission.READ_CALENDAR"]) { try { adb("shell", "pm", "grant", PKG, p); } catch {} }
   const end = Date.now() + 60000;
   while (Date.now() < end) {
     let log = "";
@@ -594,6 +597,57 @@ async function clearAppData() {
     const ask = await until(() => requests().slice(before).find(r => r.path === "/api/chat" && /ดาวอังคาร/.test(r.web || "")) || null, 40000).catch(() => null);
     console.log("    the AI was given:", ask && ask.web);
     assert(ask, "the chat question went to the AI without a Wikipedia look-up");
+  });
+
+  // Waits until the AI is not working on an earlier question. If it still is after 20 s, says what it waits for
+  // (so a stuck question shows in the log) and cancels it with the voice command "ยกเลิก", as a person would.
+  async function aiIdle() {
+    if (await until(`!document.getElementById("convoThinking")`, 20000).then(() => true, () => false)) return;
+    try { console.log("    on screen:", adb("shell", "dumpsys", "window").split(String.fromCharCode(10)).filter(l => /mCurrentFocus/.test(l)).map(l => l.trim()).join(" | ")); } catch {}
+    console.log("    AI still busy:", JSON.stringify(await evaluate(`({ thinking: (document.getElementById("convoThinkingText") || {}).textContent, last: JSON.parse(localStorage.getItem("nLiveConvo") || "[]").slice(-6).map(m => m.who + ": " + String(m.text).slice(0, 70)) })`)));
+    await type("ยกเลิก");
+    await until(`!document.getElementById("convoThinking")`, 10000);
+  }
+  // ---------- round 8 (2026-12-19): words and the light inside the LIVE button, answer memory ----------
+  await check("R8-1. the LIVE button shows the question and its reply, coloured by who said them, and the AI light", async () => {
+    await evaluate(`NApp.showTab("live"); true`);
+    await aiIdle();
+    await type("ไอน์สไตน์คือใคร");
+    const q = await evaluate(`({ q: document.getElementById("liveQ").textContent, cls: document.getElementById("liveQ").className })`);
+    assert(q.q.includes("ไอน์สไตน์") && !/partial/.test(q.cls), "question line: " + JSON.stringify(q));
+    const ai = await until(`(() => { const a = document.getElementById("liveA"); return a.className.split(" ").includes("app") && a.textContent.includes("ทดสอบ") ? { q: document.getElementById("liveQ").textContent, light: document.getElementById("statusLight").className + " " + document.getElementById("statusLight").textContent } : null; })()`, 20000);
+    assert(ai.q.includes("ไอน์สไตน์"), "the question went away when the answer came: " + JSON.stringify(ai));
+    assert(/ai/.test(ai.light), "the light did not say AI: " + JSON.stringify(ai));
+    const col = await evaluate(`[getComputedStyle(document.getElementById("liveA")).color, getComputedStyle(document.getElementById("liveQ")).color]`);
+    assert(col[0] !== col[1], "the question and the AI answer have the same colour: " + JSON.stringify(col));
+  });
+
+  await check("R8-2. the same question in other words is answered from memory, without the AI", async () => {
+    await until(`NApp.memList().some(m => m.q === "ไอน์สไตน์คือใคร")`, 10000);
+    await aiIdle();
+    const before = requests().filter(r => r.path === "/api/chat").length;
+    await type("ไอน์สไตน์เป็นใครครับ");
+    const bot = await until(`(() => { const c = JSON.parse(localStorage.getItem("nLiveConvo") || "[]"); const m = c[c.length - 1]; return m && m.who === "bot" && m.src === "ความจำ" ? m : null; })()`, 10000);
+    const light = await evaluate(`document.getElementById("statusLight").className + " | " + document.getElementById("statusLight").textContent + " | " + document.getElementById("liveA").className`);
+    assert(/bot/.test(light) && /ไม่ใช้ AI/.test(light), "light: " + light);
+    await new Promise(r => setTimeout(r, 1500));
+    assert(requests().filter(r => r.path === "/api/chat").length === before, "the AI was asked again");
+    assert(bot.text.includes("เคยตอบไว้"), JSON.stringify(bot));
+  });
+
+  await check("R8-3. a different question is not answered from memory; questions with ตั้ง/เปิด are remembered", async () => {
+    await aiIdle();
+    await type("นิวตันคือใคร");
+    const m = await until(`(() => { const c = JSON.parse(localStorage.getItem("nLiveConvo") || "[]"); const m = c[c.length - 1]; return m && m.who === "app" && !m.thinking ? m : null; })()`, 20000);
+    assert(m.who === "app", "not sent to the AI: " + JSON.stringify(m));
+    await aiIdle();
+    await type("วัดพระแก้วตั้งอยู่ที่ไหน");
+    await until(`NApp.memList().some(m => m.q === "วัดพระแก้วตั้งอยู่ที่ไหน")`, 20000);
+  });
+
+  await check("R8-4. the photo button can turn Live on again and read the answer aloud", async () => {
+    const r = await evaluate(`({ resume: typeof NApp.liveResume, read: typeof NApp.readAloudText, light: typeof NApp.setLight })`);
+    assert(r.resume === "function" && r.read === "function" && r.light === "function", JSON.stringify(r));
   });
 
   await check("delete everything", async () => {

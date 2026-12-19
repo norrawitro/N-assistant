@@ -16,6 +16,8 @@ body{margin:0}
   --bg:#eef1f4; --surface:#ffffff; --ink:#1b2430; --muted:#5d6878; --line:#d6dce4;
   --accent:#d9731f; --accent-ink:#ffffff; --accent-soft:#fbe9d9;
   --dusk:#3b4f8c; --dusk-soft:#e3e8f6; --ok:#2f7d4f; --warn:#b4541b;
+  /* who said it: you, the bot (rules in the app, no AI), the AI, text read aloud */
+  --c-me:#1f5fbf; --c-bot:#0b7a80; --c-ai:#b0520c; --c-read:#6b3fc0;
   --f-display:"Bai Jamjuree","Noto Sans Thai",system-ui,sans-serif;
   --f-body:"Noto Sans Thai",system-ui,-apple-system,"Segoe UI",sans-serif;
   --f-mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
@@ -24,11 +26,13 @@ body{margin:0}
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
   --bg:#12161d; --surface:#1b212b; --ink:#e7ebf1; --muted:#9aa5b5; --line:#2c3542;
   --accent:#f0913f; --accent-ink:#1a1008; --accent-soft:#3a2716;
-  --dusk:#9fb2ec; --dusk-soft:#232c45; --ok:#6cc792; --warn:#f0a06a; color-scheme:dark}}
+  --dusk:#9fb2ec; --dusk-soft:#232c45; --ok:#6cc792; --warn:#f0a06a; color-scheme:dark;
+  --c-me:#8ab8ff; --c-bot:#4fd6cc; --c-ai:#ffab66; --c-read:#c9a8ff}}
 :root[data-theme="dark"]{
   --bg:#12161d; --surface:#1b212b; --ink:#e7ebf1; --muted:#9aa5b5; --line:#2c3542;
   --accent:#f0913f; --accent-ink:#1a1008; --accent-soft:#3a2716;
-  --dusk:#9fb2ec; --dusk-soft:#232c45; --ok:#6cc792; --warn:#f0a06a; color-scheme:dark}
+  --dusk:#9fb2ec; --dusk-soft:#232c45; --ok:#6cc792; --warn:#f0a06a; color-scheme:dark;
+  --c-me:#8ab8ff; --c-bot:#4fd6cc; --c-ai:#ffab66; --c-read:#c9a8ff}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:16px;line-height:1.6}
@@ -64,9 +68,26 @@ p{margin:0}
 .topwrap{position:relative}
 /* Live */
 .live-hero{display:flex;flex-direction:column;align-items:center;gap:14px;padding:12px 0 4px}
-.live-switch{width:min(62vw,240px);aspect-ratio:1;border-radius:50%;border:3px solid var(--line);background:var(--surface);color:var(--muted);display:grid;place-items:center;cursor:pointer;font:700 1.6rem var(--f-display);letter-spacing:.08em;transition:background .2s,border-color .2s,color .2s,box-shadow .2s}
-.live-switch .sw-sub{display:block;font:600 .85rem var(--f-body);letter-spacing:0;margin-top:2px}
-.live-switch[aria-checked="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);box-shadow:0 0 0 10px var(--accent-soft)}
+.live-switch{width:min(74vw,290px);aspect-ratio:1;border-radius:50%;border:3px solid var(--line);background:var(--surface);color:var(--muted);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:15% 13%;overflow:hidden;cursor:pointer;font:700 1.6rem var(--f-display);letter-spacing:.08em;transition:background .2s,border-color .2s,color .2s,box-shadow .2s}
+.live-switch .sw-sub{display:block;font:600 .8rem var(--f-body);letter-spacing:0}
+.live-switch .sw-word{line-height:1;transition:font-size .2s}
+/* Inside the button: the last question (your colour) and the reply under it (bot, AI or read-aloud colour).
+   A few lines each; the whole text stays in the conversation log. */
+.live-switch .sw-text{display:flex;flex-direction:column;gap:4px;max-width:100%;letter-spacing:0;text-align:center;overflow-wrap:anywhere}
+.live-switch .sw-text:not(:has(span:not(:empty))){display:none}
+.live-switch .sw-q,.live-switch .sw-a{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden}
+.live-switch .sw-q{font:500 .9rem/1.4 var(--f-body);-webkit-line-clamp:2;color:var(--c-me)}
+.live-switch .sw-a{font:500 .98rem/1.45 var(--f-body);-webkit-line-clamp:4}
+.live-switch .sw-q:empty,.live-switch .sw-a:empty{display:none}
+.live-switch.has-text .sw-word{font-size:1rem;letter-spacing:.12em}
+.live-switch .sw-a.bot{color:var(--c-bot)}.live-switch .sw-a.app{color:var(--c-ai)}.live-switch .sw-a.read{color:var(--c-read)}
+.live-switch .sw-a.note{color:var(--muted);font-size:.85rem}
+.live-switch .sw-q.partial{font-style:italic;opacity:.85}
+/* On: the inside stays dark so the coloured words can be read; the ring and the glow say it is on. */
+.live-switch[aria-checked="true"]{border-color:var(--accent);border-width:4px;color:var(--ink);box-shadow:0 0 0 10px var(--accent-soft)}
+.live-switch[aria-checked="true"] .sw-word{color:var(--accent)}
+.live-switch .status-light{font-size:.74rem;line-height:1.5;padding:2px 10px;letter-spacing:0;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.live-switch>*{flex-shrink:0}.live-switch>.sw-text{flex-shrink:1;min-height:0;overflow:hidden}
 .live-switch[data-state="listening"]{animation:pulse 1.6s ease-in-out infinite}
 @keyframes pulse{50%{box-shadow:0 0 0 18px var(--accent-soft)}}
 @media (prefers-reduced-motion: reduce){.live-switch[data-state="listening"]{animation:none}}
@@ -80,9 +101,10 @@ p{margin:0}
 /* Status light: is the bot or the AI thinking, working or answering. Orange = AI, teal = bot. */
 .status-light{display:inline-flex;align-items:center;gap:8px;align-self:center;margin:0;padding:4px 14px;border:1px solid var(--line);border-radius:999px;font:600 .85rem var(--f-body);color:var(--muted)}
 .status-light::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--muted)}
-.status-light.bot::before{background:#3ab8c4}
-.status-light.ai::before{background:#f08a3c}
-.status-light.bot,.status-light.ai{color:var(--ink)}
+.status-light.bot::before{background:var(--c-bot)}
+.status-light.ai::before{background:var(--c-ai)}
+.status-light.read::before{background:var(--c-read)}
+.status-light.bot{color:var(--c-bot);border-color:var(--c-bot)}.status-light.ai{color:var(--c-ai);border-color:var(--c-ai)}.status-light.read{color:var(--c-read);border-color:var(--c-read)}
 .status-light.think::before,.status-light.work::before{animation:pulse 1.2s ease-in-out infinite}
 @media (prefers-reduced-motion: reduce){.status-light::before{animation:none!important}}
 .steps{margin:0;padding-left:1.3em;display:flex;flex-direction:column;gap:6px}
@@ -132,6 +154,9 @@ body.reading .clock{display:none}
 .convo li.me{align-self:flex-end;background:var(--dusk-soft)}
 .convo li.app{align-self:flex-start;background:var(--bg);border:1px solid var(--line)}
 .convo .who{font:600 .74rem var(--f-mono);color:var(--muted)}
+.convo li.me{border-left:3px solid var(--c-me)}.convo li.me .who{color:var(--c-me)}
+.convo li.bot{border-left:3px solid var(--c-bot)}.convo li.bot .who{color:var(--c-bot)}
+.convo li.app{border-left:3px solid var(--c-ai)}.convo li.app .who{color:var(--c-ai)}
 .convo-empty{color:var(--muted);text-align:center;padding:12px 0}
 nav{display:grid;grid-template-columns:repeat(6,1fr);gap:2px;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:4px;position:sticky;top:env(safe-area-inset-top,0px);z-index:5}
 body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}
@@ -221,7 +246,7 @@ input[type=password]{width:100%;font:inherit;color:var(--ink);background:var(--b
 .btn,.seg button,.speeds button{min-height:44px}
 .link-btn{min-height:32px;padding:4px 6px}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
-:root[data-theme="contrast"]{--bg:#000;--surface:#000;--ink:#fff;--muted:#e6e6e6;--line:#fff;--accent:#ffd400;--accent-ink:#000;--accent-soft:#332b00;--dusk:#9fd0ff;--dusk-soft:#001a33;--ok:#7dff9a;--warn:#ffb000;color-scheme:dark}
+:root[data-theme="contrast"]{--c-me:#9fd0ff;--c-bot:#5fffe8;--c-ai:#ffb000;--c-read:#e3b8ff;--bg:#000;--surface:#000;--ink:#fff;--muted:#e6e6e6;--line:#fff;--accent:#ffd400;--accent-ink:#000;--accent-soft:#332b00;--dusk:#9fd0ff;--dusk-soft:#001a33;--ok:#7dff9a;--warn:#ffb000;color-scheme:dark}
 :root[data-theme="contrast"] .card{border-width:2px}
 .user-hidden{display:none!important}
 /* long pages as a menu of sections */
@@ -253,9 +278,10 @@ input[type=password]{width:100%;font:inherit;color:var(--ink);background:var(--b
 /* feature numbers and the red outline around new parts (test build) */
 .fnum{display:inline-block;width:max-content;flex:none;align-self:flex-start;margin:0 4px;padding:0 6px;border-radius:9px;background:#555;color:#fff;font:600 .7rem/1.5 system-ui,sans-serif;vertical-align:middle;letter-spacing:0}
 .live-switch{position:relative}
-.live-switch>.fnum{position:absolute;bottom:16%;left:50%;transform:translateX(-50%)}
+.live-switch>.fnum{position:absolute;bottom:4%;left:50%;transform:translateX(-50%)}
 .live-switch>.fnum+.fnum{margin-left:1.6em}.live-switch>.fnum:has(+.fnum){margin-left:-1.6em}
 .is-new{outline:2px solid #e11 !important;outline-offset:2px;border-radius:10px}
+.live-switch.is-new{border-radius:50%} /* the red outline must not make the round button square */
 .is-new>.fnum,.is-new .fnum.own,.fnum.new{background:#e11}
 .feat-row{display:flex;align-items:center;gap:8px;width:100%;padding:9px 4px;border:0;border-top:1px solid var(--line);background:transparent;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
 .feat-row .fnum{min-width:34px;text-align:center}
@@ -373,8 +399,12 @@ pre.log{white-space:pre-wrap;word-break:break-word;max-height:320px;overflow:aut
   <!-- LIVE (home) -->
   <section class="panel" id="p-live" role="tabpanel">
     <div class="live-hero">
-      <button class="live-switch" id="liveSwitch" type="button" role="switch" aria-checked="false" data-state="off">
-        <span>LIVE<span class="sw-sub" id="liveSub">แตะเพื่อเปิด</span></span>
+      <!-- The big button is also the screen: who is working (light), the latest words (coloured by who said them). -->
+      <button class="live-switch" id="liveSwitch" type="button" role="switch" aria-checked="false" data-state="off" aria-label="LIVE">
+        <span class="status-light idle" id="statusLight" aria-live="polite">ว่าง</span>
+        <span class="sw-word">LIVE</span>
+        <span class="sw-text" id="liveText" aria-hidden="true"><span class="sw-q" id="liveQ"></span><span class="sw-a" id="liveA"></span></span>
+        <span class="sw-sub" id="liveSub">แตะเพื่อเปิด</span>
       </button>
       <div class="seg" role="group" aria-label="วิธีตอบ">
         <button type="button" id="modeAi" aria-pressed="true">บอท + AI</button>
@@ -393,7 +423,6 @@ pre.log{white-space:pre-wrap;word-break:break-word;max-height:320px;overflow:aut
         <label class="btn" for="liveCam">📷 ถามจากภาพ</label><input type="file" id="liveCam" accept="image/*" capture="environment" hidden>
       </div>
       <p class="live-status" id="liveStatus">เปิด Live แล้วพูดภาษาไทย</p>
-      <p class="status-light idle" id="statusLight" aria-live="polite">ว่าง</p>
       <p class="small muted mono" id="micInfo" aria-live="off"></p>
       <p class="live-partial" id="livePartial" aria-live="polite"></p>
       <span class="offline-badge" id="offlineBadge" hidden>โหมดออฟไลน์: ไม่ส่งข้อมูลออกนอกเครื่อง</span>

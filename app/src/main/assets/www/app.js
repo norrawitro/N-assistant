@@ -194,7 +194,24 @@
     }
     ol.scrollTop = ol.scrollHeight;
   }
-  function addConvo(who, text, extra) { convo.push({ t: Date.now(), who, text, ...(extra || {}) }); if (convo.length > CONVO_MAX) convo = convo.slice(-CONVO_MAX); saveConvo(); renderConvo(); }
+  function addConvo(who, text, extra) { convo.push({ t: Date.now(), who, text, ...(extra || {}) }); if (convo.length > CONVO_MAX) convo = convo.slice(-CONVO_MAX); saveConvo(); renderConvo(); showLiveText(who, text); }
+  /**
+   * The big LIVE button also shows the last question and its reply, coloured by who said them:
+   * me = you (heard or typed) on the first line; under it bot = the app's own rules and memory (no AI),
+   * app = the AI, read = text read aloud, note = a notice (only when no reply is on show).
+   * A new question clears the old reply, so the two lines always belong together.
+   */
+  function showLiveText(kind, text, partial = false) {
+    const q = $("liveQ"), a = $("liveA"); if (!q || !a) return;
+    text = String(text || "").replace(/\s+/g, " ").trim();
+    if (!kind) { q.textContent = ""; a.textContent = ""; a.className = "sw-a"; }
+    else if (kind === "me") { q.textContent = text; q.className = "sw-q" + (partial ? " partial" : ""); if (!partial) { a.textContent = ""; a.className = "sw-a"; } }
+    else if (kind === "read") { q.textContent = ""; a.textContent = text; a.className = "sw-a read"; }
+    else if (kind === "note") { if (!a.textContent || a.classList.contains("note")) { a.textContent = text; a.className = "sw-a note"; } }
+    else { a.textContent = text; a.className = "sw-a " + kind; }
+    $("liveSwitch").classList.toggle("has-text", !!(q.textContent || a.textContent));
+  }
+  const liveTextIsRead = () => { const a = $("liveA"); return !!(a && a.classList.contains("read")); };
   $("convoSearch").addEventListener("input", renderConvo);
   $("convoClear").addEventListener("click", () => { if (convo.length && confirm("ล้างบันทึกการสนทนาทั้งหมด?")) { convo = []; saveConvo(); renderConvo(); } });
 
@@ -213,6 +230,17 @@
   // once (no waiting for the pause), and a long press turns Live off. Without it a tap turns Live off as before.
   function pttOn() { return settings().livePtt !== false && !!(A && A.liveSendNow); }
   function liveOff() { A.liveStop(); setLive(false, "off", "ปิด Live แล้ว"); }
+  /** Turns Live on again after the app went to the background (for example to take a photo). */
+  function liveResume() {
+    if (!A || !A.liveStart || liveOn()) return;
+    if (readPlaying) setReadUi(false, "หยุดอ่าน (เปิด Live)");
+    setLive(true, "listening", "เปิด Live ต่อหลังถ่ายภาพ…"); A.liveStart();
+  }
+  /** Reads a text aloud through the read-aloud box (Live's voice when Live is on). */
+  function readAloudText(text) {
+    $("readText").value = String(text || ""); readSentences = []; readAt = -1; saveRead();
+    startReading(0);
+  }
   const LONG_PRESS_MS = 600;
   let pressTimer = null, longPressed = false;
   $("liveSwitch").addEventListener("pointerdown", () => {
@@ -350,7 +378,7 @@
     $("readText").value = text; readSentences = []; readAt = -1; renderReader(); setReadMode(false); saveRead();
     if (A && A.liveSay) A.liveSay(text);
   };
-  handlers.livePartial = t => { $("livePartial").textContent = t || ""; };
+  handlers.livePartial = t => { $("livePartial").textContent = t || ""; if (t) showLiveText("me", t, true); };
   handlers.liveHeard = t => {
     $("livePartial").textContent = "";
     // The phone drops the end word ("ทราบแล้วเปลี่ยน"); this also covers older builds and typed text.
@@ -488,6 +516,7 @@
   }
   function markSentence(i) {
     readAt = i;
+    if (i >= 0 && readSentences[i] && readPlaying) { showLiveText("read", readSentences[i]); setLight("read"); }
     const r = $("reader");
     r.querySelectorAll("span").forEach((sp, k) => { sp.className = k === i ? "now" : (i >= 0 && k < i) ? "done" : ""; });
     const now = r.querySelector("span.now");
@@ -495,6 +524,7 @@
     if (now) r.scrollTo({ top: Math.max(0, now.offsetTop - Math.round(r.clientHeight * ANCHOR)), behavior: "smooth" });
   }
   function setReadUi(playing, msg) {
+    if (readPlaying && !playing && liveTextIsRead()) { showLiveText("", ""); setLight(null); }
     readPlaying = playing;
     document.body.classList.toggle("reading", playing); // hides the clock while reading
     $("readPlay").textContent = playing ? "■ หยุด" : "▶ เล่น";
@@ -742,32 +772,28 @@
 
   // ---------- answer memory: questions the AI answered, reused when asked again ----------
   const memList = () => (docs.memory && Array.isArray(docs.memory.list)) ? docs.memory.list : [];
-  const MEM_MAX = 500, MEM_MATCH = 0.8;
+  const MEM_MAX = 500;
   /** Answers that change with time, or commands, are not remembered. */
-  const NO_MEMORY = /วันนี้|ตอนนี้|พรุ่งนี้|เมื่อวาน|มะรืน|เดี๋ยวนี้|ล่าสุด|สัปดาห์นี้|อาทิตย์นี้|เดือนนี้|ปีนี้|กี่โมง|เวลา|อากาศ|ฝน|ราคา|หุ้น|ทอง|ข่าว|ผลบอล|เตือน|ตั้ง|เปิด|ปิด|จด|บันทึก|ลบ|ข้อมูลเพิ่มเติมจากผู้ใช้/;
+  // Whole command forms only: "ตั้ง" alone would also skip "วัดพระแก้วตั้งอยู่ที่ไหน", "เปิด" would skip "เปิดเทอมเดือนไหน".
+  const NO_MEMORY = /วันนี้|ตอนนี้|พรุ่งนี้|เมื่อวาน|มะรืน|เดี๋ยวนี้|ล่าสุด|สัปดาห์นี้|อาทิตย์นี้|เดือนนี้|ปีนี้|กี่โมง|เวลาเท่า|เวลากี่|อากาศ|พยากรณ์|ฝนจะตก|ฝนตกไหม|ฝนตกมั้ย|ราคา|หุ้น|ข่าว|ผลบอล|เตือน|ตั้งเวลา|ตั้งปลุก|ปลุก|จดไว้|บันทึกไว้|ข้อมูลเพิ่มเติมจากผู้ใช้/;
+  /** A command ("เปิดไฟ", "ลบรายการ") starts with a verb and asks nothing; "เปิดเทอมเดือนไหน" is a question. */
+  const CMD_START = /^\s*(ช่วย)?\s*(เปิด|ปิด|จด|บันทึก|ลบ|ตั้ง|เพิ่ม|แก้)/;
+  const Q_WORD = /อะไร|ไหน|ใคร|ทำไม|อย่างไร|ยังไง|เท่าไร|เท่าไหร่|กี่|ไหม|มั้ย|หรือเปล่า|เมื่อไร|เมื่อไหร่|คือ|\?/;
+  const noMemory = q => NO_MEMORY.test(q) || (CMD_START.test(q) && !Q_WORD.test(q));
   /** The remembered question that matches `q` both ways (so a short memory does not answer a longer question). */
   /** Every remembered answer that matches the question (both ways), best first, at most 5. */
   function memFindAll(q) {
     const list = memList(); if (!list.length) return [];
+    // Candidates by shared letter pairs, then only those that ask the same thing (NKb.sameQuestion).
     const out = [];
-    for (const r of NKb.search(list.map(m => ({ title: "", text: m.q, m })), q, 10)) {
-      if (r.cover < MEM_MATCH) break;
-      const back = NKb.search([{ title: "", text: q }], r.chunk.m.q, 1)[0];
-      if (back && back.cover >= MEM_MATCH) out.push(r.chunk.m);
+    for (const r of NKb.search(list.map(m => ({ title: "", text: m.q, m })), q, 20)) {
+      if (r.cover < 0.5) break;
+      if (NKb.sameQuestion(q, r.chunk.m.q)) out.push(r.chunk.m);
       if (out.length >= 5) break;
     }
     return out;
   }
-  function memFind(q) {
-    const list = memList(); if (!list.length) return null;
-    const top = NKb.search(list.map(m => ({ title: "", text: m.q, m })), q, 3);
-    for (const r of top) {
-      if (r.cover < MEM_MATCH) break;
-      const back = NKb.search([{ title: "", text: q }], r.chunk.m.q, 1)[0];
-      if (back && back.cover >= MEM_MATCH) return r.chunk.m;
-    }
-    return null;
-  }
+  function memFind(q) { return memFindAll(q)[0] || null; }
   function saveMem(list) { save("memory", { list: list.slice(-MEM_MAX), updatedAt: Date.now() }); renderMem(); scheduleMemFile(); }
   /** Settings → memory age: answers not used for that many days are forgotten (0 = keep forever). */
   function pruneMem() {
@@ -835,7 +861,7 @@
   }
   function remember(q, a) {
     q = String(q || "").trim(); a = String(a || "").trim();
-    if (!q || !a || q.length > 300 || NO_MEMORY.test(q)) return;
+    if (!q || !a || q.length > 300 || noMemory(q)) return;
     const old = memFind(q), list = memList().filter(m => !old || m.id !== old.id);
     list.push({ id: uid(), q, a, at: Date.now(), uses: 0 });
     saveMem(list);
@@ -1138,8 +1164,10 @@
   /** Decides at once what to do with what was heard: the bot answers, or the AI is asked while the bot keeps listening. */
   // ---------- status light: is the bot or the AI thinking, working or answering ----------
   const LIGHT = {
-    "bot-think": ["บอทกำลังคิด", "bot think"], "bot-work": ["บอทกำลังทำงาน", "bot work"], "bot-answer": ["บอทกำลังตอบ", "bot answer"],
-    "ai-think": ["AI กำลังคิด", "ai think"], "ai-work": ["AI กำลังทำงาน", "ai work"], "ai-answer": ["AI กำลังตอบ", "ai answer"],
+    // บอท = the app's own rules and memory on the phone (no AI); AI = the model chosen in settings.
+    "bot-think": ["บอทกำลังคิด · ไม่ใช้ AI", "bot think"], "bot-work": ["บอทกำลังทำงาน · ไม่ใช้ AI", "bot work"], "bot-answer": ["บอทตอบ · ไม่ใช้ AI", "bot answer"],
+    "ai-think": ["AI กำลังคิด", "ai think"], "ai-work": ["AI กำลังทำงาน", "ai work"], "ai-answer": ["AI ตอบ", "ai answer"],
+    "read": ["กำลังอ่านออกเสียง", "read work"],
   };
   let lightTimer = null;
   /** state: one of the LIGHT keys, or null for "ว่าง". hold: milliseconds before it goes back to ว่าง (0 = stays). */
@@ -1172,7 +1200,7 @@
       liveReply(`จากคลังความรู้ ${parts.join(" อีกเรื่องหนึ่ง ")}`, "bot", { src: "คลังความรู้" });
       return;
     }
-    const mems = NO_MEMORY.test(t) ? [] : memFindAll(t);
+    const mems = noMemory(t) ? [] : memFindAll(t);
     if (mems.length) {
       lastAsked = t;
       const ids = new Set(mems.map(m => m.id));
@@ -2440,7 +2468,7 @@ ${contextText(date)}
     A, $, esc, uid, pad, keyOf, dateOf, hhmm, thDate, thShort, todayDate, hooks, handlers,
     docs: () => docs, save, settings, DEFAULT_SETTINGS, secGet, secPut, SECRET_KEYS,
     webTrace: () => webTrace.map(w => ({ ...w, tried: [...w.tried] })),
-    addConvo, liveReply, liveOn, setLive, showTab, setLiveMode, askLiveAI, startReading, renderConvo,
+    addConvo, liveReply, liveOn, liveResume, readAloudText, setLive, setLight, showLiveText, showTab, setLiveMode, askLiveAI, startReading, renderConvo,
     buildJob, startJob, aiChoices, choiceLabel, currentChoice, choiceSettings, cleanText, parseJsonLoose, isPending, setPending, clearPending,
     kbFiles, kbAll, addKbFile, memList, saveMem, pruneMem, reminders, remindersOn, reminderWhen, nextAt, today, getDay, allDays, recentNotes, contextText,
     localGet, profiles, hydrate, buildExport, importData, CHAT_SCHEMA, chatPrompt, lastAsked: () => lastAsked,

@@ -116,7 +116,41 @@
     return q.length >= 4 && String(extract || "").replace(/\s+/g, "").slice(0, 160).includes(q);
   }
 
-  const NKb = { chunk, search, cleanQuery, excerpt, bestLines, relevant };
+  // ---------- answer memory: is a new question the same as one asked before? ----------
+  // Extra words that change nothing in a question, and words that mean the same, for comparing two questions only.
+  const Q_FILLER = /(วิธีการ|วิธี|ทำยังไง|ทำอย่างไร|เป็น|ถึง|จะ|อยู่|ต้อง|เลย|ล่ะ|มั้ง|เหรอ|หรอ|ไง|ใช่)/g;
+  const Q_SAME = [[/ตั้งอยู่/g, "อยู่"], [/ชื่ออะไร/g, "คืออะไร"], [/เมืองไทย/g, "ประเทศไทย"], [/ท้องฟ้า/g, "ฟ้า"], [/สามารถ/g, ""], [/กรุงเทพมหานคร|กรุงเทพฯ|กทม/g, "กรุงเทพ"]];
+  const qNorm = q => norm(cleanQuery(Q_SAME.reduce((x, [re, to]) => x.replace(re, to), String(q || ""))).replace(Q_FILLER, " "));
+  const nums = s => (String(s).match(/\d+(?:[.,]\d+)?/g) || []).join(" ");
+  /** The longest run of letters in `s` that no letter pair of the other question explains (a word only one has). */
+  function longestMiss(s, otherGrams) {
+    let best = 0;
+    for (const w of s.split(" ")) {
+      let run = 0;
+      for (let i = 0; i < w.length; i++) {
+        const ok = w.length === 1 ? otherGrams.has(w) : (i > 0 && otherGrams.has(w.slice(i - 1, i + 1))) || (i < w.length - 1 && otherGrams.has(w.slice(i, i + 2)));
+        run = ok ? 0 : run + 1; if (run > best) best = run;
+      }
+    }
+    return best;
+  }
+  /**
+   * true when two questions ask the same thing, so a saved answer can be reused without the AI.
+   * Both must share most letter pairs (both ways), no word of 3+ letters may be in only one of them
+   * ("ประเทศไทย" vs "ประเทศลาว" is not the same), and their numbers must be equal.
+   */
+  function sameQuestion(a, b) {
+    const x = qNorm(a), y = qNorm(b);
+    if (!x || !y) return false;
+    if (nums(x) !== nums(y)) return false;
+    if (x.replace(/ /g, "") === y.replace(/ /g, "")) return true;
+    const gx = bigrams(x), gy = bigrams(y);
+    let inX = 0, inY = 0; gx.forEach((_, g) => { if (gy.has(g)) inX++; }); gy.forEach((_, g) => { if (gx.has(g)) inY++; });
+    if (inX / gx.size < 0.8 || inY / gy.size < 0.8) return false;
+    return longestMiss(x, gy) < 3 && longestMiss(y, gx) < 3;
+  }
+
+  const NKb = { chunk, search, cleanQuery, excerpt, bestLines, relevant, sameQuestion, qNorm };
   if (typeof module !== "undefined" && module.exports) module.exports = NKb;
   else root.NKb = NKb;
 })(typeof window !== "undefined" ? window : globalThis);

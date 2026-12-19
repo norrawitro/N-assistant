@@ -31,3 +31,13 @@ test("opens pages, saves notes and stops", () => {
 test("leaves open questions to the AI", () => {
   assert.equal(NBot.parse("อธิบายทฤษฎีสัมพัทธภาพ", ctx()), null);
 });
+
+// Round 8: questions about a place or a letter are not app commands.
+test("'where am I' only when the person asks about themselves", () => {
+  for (const q of ["ตอนนี้อยู่ที่ไหน", "ฉันอยู่ที่ไหน", "อยู่ไหน", "ผมอยู่ตรงไหนครับ"]) assert.equal((NBot.parse(q, { now: new Date() }) || {}).type, "whereNow", q);
+  for (const q of ["วัดพระแก้วตั้งอยู่ที่ไหน", "เชียงใหม่อยู่ที่ไหน"]) assert.notEqual((NBot.parse(q, { now: new Date() }) || {}).type, "whereNow", q);
+});
+test("จดหมาย (a letter) is not about notes", () => {
+  assert.equal(NBot.parse("จดหมายฉบับแรกของโลกคืออะไร", { now: new Date() }), null);
+  assert.equal(NBot.parse("มีอะไรจดไว้บ้าง", { now: new Date() }).type, "listNotes");
+});

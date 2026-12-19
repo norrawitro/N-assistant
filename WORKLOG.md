@@ -1262,3 +1262,41 @@ Report from the tester: "ฟังก์ชันค้นหาข้อมู�
 - **Kept:** the beta flavor (package `.test`, name "N-assistant Test", updates from `beta-v1.0.N`, WebView debugging, red outline). Both apps write route files to `Documents/N-assistant-GPS/`; if both record on the same day, Android may add a "(1)" copy.
 - **Not tested** on a real phone. CI builds both flavors; the GPS emulator test (`tests/e2e/local-gps-emulator.js`) targets the Test package.
 
+
+## 2026-12-19: round 8, the LIVE button as a screen, answer memory, spoken photo answers
+
+The owner asked for four things:
+- one place for the words instead of two boxes, with text colours that tell who is speaking. The idea was to put the words in the big LIVE button, which has room for them;
+- a light that says whether the AI or the app's own rules (the bot, "the algorithm") is working;
+- a check of the self-learning memory, which reuses a saved answer when the same question comes again;
+- the photo question gave a text answer but said nothing.
+
+What was found:
+- The status light already existed, but it was a small pill under the button and few people noticed it. Photo questions never turned it on.
+- The memory existed, but it matched only near-identical wording: "ไอน์สไตน์คือใคร" did not match "ไอน์สไตน์เป็นใคร", and "ประเทศไทย" did not match "เมืองไทย". Its list of words that block saving was too wide: "ตั้ง", "เปิด", "เวลา" and "จด" also blocked "วัดพระแก้วตั้งอยู่ที่ไหน", "เปิดเทอมเดือนไหน" and "จดหมายคืออะไร".
+- The photo button opens the camera app, so this app goes to the background and turns Live off (the microphone is never left open behind another app). The answer then arrives while Live is off, so it is not spoken.
+
+What changed:
+- **The LIVE button shows the words.** The light sits at the top of the button. Under it are the last question and its reply. Colours: your words blue; bot (rules and memory, no AI) teal; AI orange; text read aloud purple; notices grey. Each theme has its own shades, set as `--c-me`, `--c-bot`, `--c-ai` and `--c-read`. A new question clears the old reply, so the two lines belong together. Holding messages such as "ขอคิดสักครู่" no longer hide the question. While text is read aloud, the sentence being read shows in purple. When on, the button stays dark inside (ring and glow say it is on), so the coloured words can be read. The conversation log uses the same colours on its labels and side stripes. The red "new" outline no longer turns the round button square.
+- **Light labels:** "บอทตอบ · ไม่ใช้ AI" and "AI กำลังคิด" / "AI ตอบ", plus "กำลังอ่านออกเสียง". Photo questions turn the AI light on.
+- **Memory:** `NKb.sameQuestion(a, b)` in kb.js.
+  - Filler and same-meaning words are written one way first (เป็น, ถึง, อยู่, วิธี, เมืองไทย = ประเทศไทย, ท้องฟ้า = ฟ้า, ชื่ออะไร = คืออะไร).
+  - Then both questions must share 80% of their letter pairs both ways.
+  - No word of 3 or more letters may be in only one of them, so "ประเทศไทย" vs "ประเทศลาว", "แมว" vs "หมา" and "ไข่ไก่" vs "ไข่เป็ด" stay different.
+  - Numbers must be equal.
+  - Tested: 11 of 12 rephrased pairs match, 0 of 12 different pairs match. Unit tests are in tests/kb.test.js.
+  - Commands are blocked only when they start with a verb and ask nothing, so "เปิดไฟ" is not saved but "เปิดเทอมเดือนไหน" is.
+- **Photo answers spoken:** if Live was on when the photo button was pressed, Live turns on again when the person comes back, so the answer is spoken. If Live is off, the answer is read aloud once through the read-aloud box, unless replies are muted.
+- Feature numbers #58, #59 and #60 are added, and round 8 is in NEW_ROUNDS.
+
+Tests:
+- JS unit tests pass.
+- The local emulator ran the full smoke test 44/44 before the new checks.
+- The new checks R8-1 to R8-4 failed on the first local run. One reason was the test itself: the AI was still busy, so the bot's "รับทราบ" reply showed in the button. That led to the question-plus-reply design. The other reason: another session was using the same emulator and put its own app in front. The local emulator then stopped, and the disk has only ~2 GB free, so a second emulator could not start. The final e2e run is on GitHub's emulator.
+
+Not tested on a real phone: the camera round trip (Live turning on again) and the voices.
+
+The GitHub e2e run found 3 more problems; all are fixed:
+- **Test setup:** after the R4 check cleared the app's data, Android took back the permissions. The notification permission dialog then stayed on top, so the app counted as not on screen and AI answers went to a notification instead of the page. The test now grants the permissions again after `pm clear`.
+- **Bot, places:** "วัดพระแก้วตั้งอยู่ที่ไหน" was answered as "where am I" (the phone's location). `whereNow` now needs the question to be about the person: ตอนนี้/ฉัน/ผม/เรา อยู่ไหน.
+- **Bot, notes:** "จดหมาย…คืออะไร" was guessed as "list my notes". จด no longer matches จดหมาย.
