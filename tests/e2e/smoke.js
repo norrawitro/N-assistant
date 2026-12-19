@@ -96,6 +96,9 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
 async function clearAppData() {
   try { adb("logcat", "-c"); } catch {}
   adb("shell", "pm", "clear", PKG);
+  // Clearing the data also takes back the permissions given at install. Give them again, or the app's permission
+  // dialog stays on top: the app then counts as not on screen and AI answers go to a notification, not the page.
+  for (const p of ["android.permission.POST_NOTIFICATIONS", "android.permission.RECORD_AUDIO", "android.permission.READ_CALENDAR"]) { try { adb("shell", "pm", "grant", PKG, p); } catch {} }
   const end = Date.now() + 60000;
   while (Date.now() < end) {
     let log = "";
@@ -600,6 +603,7 @@ async function clearAppData() {
   // (so a stuck question shows in the log) and cancels it with the voice command "ยกเลิก", as a person would.
   async function aiIdle() {
     if (await until(`!document.getElementById("convoThinking")`, 20000).then(() => true, () => false)) return;
+    try { console.log("    on screen:", adb("shell", "dumpsys", "window").split(String.fromCharCode(10)).filter(l => /mCurrentFocus/.test(l)).map(l => l.trim()).join(" | ")); } catch {}
     console.log("    AI still busy:", JSON.stringify(await evaluate(`({ thinking: (document.getElementById("convoThinkingText") || {}).textContent, last: JSON.parse(localStorage.getItem("nLiveConvo") || "[]").slice(-6).map(m => m.who + ": " + String(m.text).slice(0, 70)) })`)));
     await type("ยกเลิก");
     await until(`!document.getElementById("convoThinking")`, 10000);
