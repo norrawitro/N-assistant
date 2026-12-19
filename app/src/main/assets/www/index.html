@@ -78,6 +78,9 @@ p{margin:0}
 .live-switch .sw-q,.live-switch .sw-a{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden}
 .live-switch .sw-q{font:500 .9rem/1.4 var(--f-body);-webkit-line-clamp:2;color:var(--c-me)}
 .live-switch .sw-a{font:500 .98rem/1.45 var(--f-body);-webkit-line-clamp:4}
+/* While an answer is spoken its lines move up with the voice (app.js followTo): the whole text is there, 4 lines show. */
+.live-switch .sw-a.following{display:block;flex-shrink:0;max-height:calc(4 * 1.45em)}
+.live-switch .sw-text:has(.following) .sw-q{-webkit-line-clamp:1;flex-shrink:0}
 .live-switch .sw-q:empty,.live-switch .sw-a:empty{display:none}
 .live-switch.has-text .sw-word{font-size:1rem;letter-spacing:.12em}
 .live-switch .sw-a.bot{color:var(--c-bot)}.live-switch .sw-a.app{color:var(--c-ai)}.live-switch .sw-a.read{color:var(--c-read)}
@@ -1200,6 +1203,7 @@ pre.log{white-space:pre-wrap;word-break:break-word;max-height:320px;overflow:aut
 <script src="bot.js"></script>
 <script src="cmds.js"></script>
 <script src="cal.js"></script>
+<script src="follow.js"></script>
 <script src="app.js"></script>
 <script src="features.js"></script>
 </body>

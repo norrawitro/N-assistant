@@ -1206,7 +1206,7 @@ ${jLines || "(ไม่มี)"}
   // reported as "feature #N". Numbers never change: new features are added at the end.
   // The test build also draws a red outline around what changed in the rounds the tester has not checked yet.
   // =====================================================================================
-  const NEW_ROUNDS = [1, 2, 3, 4, 5, 6, 7, 8]; // round 8 = words and light in the LIVE button, answer memory, photo answers spoken; round 7 = the GPS-Tracker features inside the Test app (its own GPS); round 6 = reading GPS-Tracker's plain files and the Test app getting its events; round 1 = the tester's 10 fixes (2026-12-07), round 2 = calendar, numbers, outline, round 3 = push-to-talk, search while busy, round 4 = data file kept on the phone, round 5 = web search and Wikipedia fixed
+  const NEW_ROUNDS = [1, 2, 3, 4, 5, 6, 7, 8, 9]; // round 9 = a long answer in the LIVE button moves up with the voice; round 8 = words and light in the LIVE button, answer memory, photo answers spoken; round 7 = the GPS-Tracker features inside the Test app (its own GPS); round 6 = reading GPS-Tracker's plain files and the Test app getting its events; round 1 = the tester's 10 fixes (2026-12-07), round 2 = calendar, numbers, outline, round 3 = push-to-talk, search while busy, round 4 = data file kept on the phone, round 5 = web search and Wikipedia fixed
   const FEATURES = [
     { n: 1, name: "Live คุยด้วยเสียง", tab: "live", sel: "#liveSwitch", inside: true },
     { n: 2, name: "วิธีตอบ: บอท + AI / พูดซ้ำ", tab: "live", sel: "#modeAi" },
@@ -1269,6 +1269,7 @@ ${jLines || "(ไม่มี)"}
     { n: 58, name: "ปุ่ม LIVE แสดงคำถามและคำตอบล่าสุด (สีแยกว่าใครพูด) และไฟบอก บอท/AI กำลังทำงาน", tab: "live", sel: "#statusLight", r: 8 },
     { n: 59, name: "ความจำถามซ้ำ: ถามเรื่องเดิมด้วยคำอื่น บอทตอบจากคำตอบเดิมทันที ไม่ต้องให้ AI คิด", tab: "kb", sec: "memory", r: 8 },
     { n: 60, name: "ถามจากภาพแล้วได้ยินคำตอบ (Live เปิดต่อหลังถ่ายภาพ)", tab: "live", sel: "label[for=liveCam]", r: 8 },
+    { n: 61, name: "คำตอบยาวในปุ่ม LIVE เลื่อนขึ้นตามเสียงพูดจนจบ", tab: "live", sel: "#liveSub", r: 9 },
   ].filter(f => !f.testOnly || (() => { try { return !!(A && A.gpsState && JSON.parse(A.gpsState()).available); } catch { return false; } })()); // testOnly: the Test app's own GPS
   const FEAT_KEY = "nassistant.feat";
   const featPrefs = () => Object.assign({ num: true, outline: true }, lsGet(FEAT_KEY, {}));

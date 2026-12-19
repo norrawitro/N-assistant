@@ -396,6 +396,14 @@ public class MainActivity extends Activity {
                 + ",\"message\":" + JSONObject.quote(message == null ? "" : message) + "}");
     }
 
+    /** Where the voice is in the text it speaks (see LiveVoice.Events.saying), for the page if it is on screen. */
+    static void saidEvent(String state, String text, int pos, float rate) {
+        MainActivity a = visible;
+        if (a == null || !a.pageReady) return;
+        a.emit("said", "{\"state\":" + JSONObject.quote(state) + ",\"text\":" + JSONObject.quote(text)
+                + ",\"pos\":" + pos + ",\"rate\":" + rate + "}");
+    }
+
     /** Where the phone is, from GPS-Tracker, for the page if it is on screen. */
     static void placeEvent(String whereJson) {
         MainActivity a = visible;
@@ -562,6 +570,8 @@ public class MainActivity extends Activity {
                 @Override public void reading(int index, int total, String state) {
                     emit("read", "{\"state\":" + JSONObject.quote(state) + ",\"index\":" + index + ",\"total\":" + total + ",\"message\":\"\"}");
                 }
+
+                @Override public void saying(String state, String text, int pos, float rate) { saidEvent(state, text, pos, rate); }
 
                 @Override public void level(float loud, float hz, float floorDb, float db) {
                     emit("liveLevel", String.format(java.util.Locale.US,
