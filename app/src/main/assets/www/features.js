@@ -902,6 +902,7 @@ ${jLines || "(ไม่มี)"}
     else throw new Error("AI ช่องทางไฟล์ MD บน GitHub ส่งรูปไม่ได้ เลือก AI ตัวอื่น");
     imgJobs[job.id] = { live: !!live, q: question };
     N.startJob(job);
+    if (N.setLight) N.setLight("ai-think"); // the light says the AI (not the bot) is looking at the picture
     return job;
   }
   hooks.result.image = res => {
@@ -910,7 +911,11 @@ ${jLines || "(ไม่มี)"}
     const err = res.ok ? "" : (res.error || "วิเคราะห์ไม่สำเร็จ") + " (ต้องใช้ AI ที่อ่านภาพได้ เช่น Claude, GPT-4o หรือ Ollama รุ่น qwen2.5vl / gemma3 / llava)";
     lsSet("nassistant.imgLast", { text, err, at: Date.now(), sec: res.sec, ai: res.ai });
     showImgResult();
-    if (j.live) N.liveReply(text || err, res.ok ? "app" : "note", res.ok ? { src: "จากภาพ", ...(res.sec != null ? { sec: res.sec, ai: res.ai } : {}) } : undefined);
+    if (N.setLight) N.setLight(res.ok ? "ai-answer" : null, 3000);
+    if (!j.live) return;
+    N.liveReply(text || err, res.ok ? "app" : "note", res.ok ? { src: "จากภาพ", ...(res.sec != null ? { sec: res.sec, ai: res.ai } : {}) } : undefined);
+    // Live speaks only while it is on. When it is off the answer is read aloud once by the read-aloud voice.
+    if (res.ok && text && !N.liveOn() && !N.repliesMuted() && N.readAloudText) N.readAloudText(text);
   };
   function showImgResult() {
     const r = lsGet("nassistant.imgLast", null); if (!r || !$("imgOut")) return;
@@ -953,7 +958,15 @@ ${jLines || "(ไม่มี)"}
   on("imgCopy", "click", async () => { try { await navigator.clipboard.writeText($("imgOut").value); $("imgStatus").textContent = "คัดลอกแล้ว"; } catch { $("imgOut").select(); document.execCommand("copy"); $("imgStatus").textContent = "คัดลอกแล้ว"; } });
   on("imgToRead", "click", () => { $("readText").value = $("imgOut").value; N.showTab("live"); $("imgStatus").textContent = "ส่งไปกล่องอ่านในหน้า Live แล้ว"; });
   // Live: the camera button takes a photo and the AI describes it (the next question can be about it too)
+  // Opening the camera app puts this app in the background, which turns Live off (the microphone is never left open
+  // behind another app). If Live was on, it is turned on again when the person comes back, so the answer is spoken.
+  let camLiveWasOn = false;
+  on("liveCam", "click", () => { camLiveWasOn = N.liveOn(); });
+  // The "Live is off" news from the phone can come a moment after the page is back, so wait before checking.
+  const camBack = () => { if (!camLiveWasOn) return; camLiveWasOn = false; setTimeout(() => { if (!N.liveOn() && N.liveResume) N.liveResume(); }, 800); };
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) camBack(); });
   on("liveCam", "change", async e => {
+    camBack();
     const file = e.target.files[0]; e.target.value = ""; if (!file) return;
     try {
       imgData = await shrinkImage(file);
@@ -1193,7 +1206,7 @@ ${jLines || "(ไม่มี)"}
   // reported as "feature #N". Numbers never change: new features are added at the end.
   // The test build also draws a red outline around what changed in the rounds the tester has not checked yet.
   // =====================================================================================
-  const NEW_ROUNDS = [1, 2, 3, 4, 5, 6, 7]; // round 7 = the GPS-Tracker features inside the Test app (its own GPS); round 6 = reading GPS-Tracker's plain files and the Test app getting its events; round 1 = the tester's 10 fixes (2026-12-07), round 2 = calendar, numbers, outline, round 3 = push-to-talk, search while busy, round 4 = data file kept on the phone, round 5 = web search and Wikipedia fixed
+  const NEW_ROUNDS = [1, 2, 3, 4, 5, 6, 7, 8]; // round 8 = words and light in the LIVE button, answer memory, photo answers spoken; round 7 = the GPS-Tracker features inside the Test app (its own GPS); round 6 = reading GPS-Tracker's plain files and the Test app getting its events; round 1 = the tester's 10 fixes (2026-12-07), round 2 = calendar, numbers, outline, round 3 = push-to-talk, search while busy, round 4 = data file kept on the phone, round 5 = web search and Wikipedia fixed
   const FEATURES = [
     { n: 1, name: "Live คุยด้วยเสียง", tab: "live", sel: "#liveSwitch", inside: true },
     { n: 2, name: "วิธีตอบ: บอท + AI / พูดซ้ำ", tab: "live", sel: "#modeAi" },
@@ -1253,6 +1266,9 @@ ${jLines || "(ไม่มี)"}
     { n: 55, name: "ค้นวิกิพีเดียในหน้าแชท (พิมพ์ว่า ค้นหา…)", tab: "chat", how: 'ในหน้าแชท พิมพ์ "ค้นหาในวิกิพีเดียเรื่องดาวอังคาร"', r: 5 },
     { n: 56, name: "อ่านไฟล์ตำแหน่งและสถานที่จาก GPS-Tracker", tab: "remind", sel: "#trkPick", how: 'กด "อ่านไฟล์จาก GPS-Tracker" แล้วเลือกโฟลเดอร์ Documents/GPS-Track', r: 6 },
     { n: 57, name: "GPS ของแอปนี้: บันทึกเส้นทาง ตั้งชื่อสถานที่ เตือนตามสถานที่ Speed alert (เหมือน GPS-Tracker)", tab: "remind", sel: "#gpsCard", r: 7, testOnly: true },
+    { n: 58, name: "ปุ่ม LIVE แสดงคำถามและคำตอบล่าสุด (สีแยกว่าใครพูด) และไฟบอก บอท/AI กำลังทำงาน", tab: "live", sel: "#statusLight", r: 8 },
+    { n: 59, name: "ความจำถามซ้ำ: ถามเรื่องเดิมด้วยคำอื่น บอทตอบจากคำตอบเดิมทันที ไม่ต้องให้ AI คิด", tab: "kb", sec: "memory", r: 8 },
+    { n: 60, name: "ถามจากภาพแล้วได้ยินคำตอบ (Live เปิดต่อหลังถ่ายภาพ)", tab: "live", sel: "label[for=liveCam]", r: 8 },
   ].filter(f => !f.testOnly || (() => { try { return !!(A && A.gpsState && JSON.parse(A.gpsState()).available); } catch { return false; } })()); // testOnly: the Test app's own GPS
   const FEAT_KEY = "nassistant.feat";
   const featPrefs = () => Object.assign({ num: true, outline: true }, lsGet(FEAT_KEY, {}));

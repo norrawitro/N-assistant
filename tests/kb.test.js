@@ -34,3 +34,18 @@ test("an article under another name fits when its intro starts with the asked na
 test("an unrelated article does not fit", () => {
   assert.equal(NKb.relevant("วิธีทำแกงเขียวหวาน", "ฟุตบอลโลก", "ฟุตบอลโลกเป็นการแข่งขันฟุตบอลระดับนานาชาติ"), false);
 });
+
+// Answer memory: a question asked again in other words gets the saved answer; a different question never does.
+test("the same question in other words is recognised", () => {
+  const same = [["ดวงอาทิตย์อยู่ห่างโลกเท่าไหร่", "ดวงอาทิตย์ห่างจากโลกเท่าไร"], ["กรุงเทพมีประชากรกี่คน", "ประชากรกรุงเทพมีกี่คน"],
+    ["วัดพระแก้วตั้งอยู่ที่ไหน", "วัดพระแก้วอยู่ที่ไหน"], ["ไอน์สไตน์คือใคร", "ไอน์สไตน์เป็นใคร"], ["วิธีต้มไข่ลวก", "ต้มไข่ลวกยังไง"],
+    ["แมวกินช็อกโกแลตได้ไหม", "แมวกินช็อกโกแลตได้มั้ย"], ["ประเทศไทยมีกี่จังหวัด", "เมืองไทยมีกี่จังหวัด"], ["ทำไมท้องฟ้าเป็นสีฟ้า", "ทำไมฟ้าถึงเป็นสีฟ้า"]];
+  for (const [a, b] of same) assert.ok(NKb.sameQuestion(a, b) && NKb.sameQuestion(b, a), `${a} | ${b}`);
+});
+
+test("a question about something else is never matched", () => {
+  const diff = [["ประเทศไทยมีกี่จังหวัด", "ประเทศลาวมีกี่จังหวัด"], ["แมวกินช็อกโกแลตได้ไหม", "หมากินช็อกโกแลตได้ไหม"],
+    ["กรุงเทพมีประชากรกี่คน", "เชียงใหม่มีประชากรกี่คน"], ["ไอน์สไตน์คือใคร", "นิวตันคือใคร"], ["ปี 2020 ใครเป็นนายก", "ปี 2021 ใครเป็นนายก"],
+    ["ดวงจันทร์ห่างจากโลกเท่าไร", "ดวงอาทิตย์ห่างจากโลกเท่าไร"], ["วิธีต้มไข่ลวก", "วิธีต้มไข่ต้ม"], ["ไข่ไก่มีโปรตีนเท่าไร", "ไข่เป็ดมีโปรตีนเท่าไร"]];
+  for (const [a, b] of diff) assert.ok(!NKb.sameQuestion(a, b) && !NKb.sameQuestion(b, a), `${a} | ${b}`);
+});
