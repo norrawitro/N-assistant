@@ -596,10 +596,18 @@ async function clearAppData() {
     assert(ask, "the chat question went to the AI without a Wikipedia look-up");
   });
 
+  // Waits until the AI is not working on an earlier question. If it still is after 20 s, says what it waits for
+  // (so a stuck question shows in the log) and cancels it with the voice command "ยกเลิก", as a person would.
+  async function aiIdle() {
+    if (await until(`!document.getElementById("convoThinking")`, 20000).then(() => true, () => false)) return;
+    console.log("    AI still busy:", JSON.stringify(await evaluate(`({ thinking: (document.getElementById("convoThinkingText") || {}).textContent, last: JSON.parse(localStorage.getItem("nLiveConvo") || "[]").slice(-6).map(m => m.who + ": " + String(m.text).slice(0, 70)) })`)));
+    await type("ยกเลิก");
+    await until(`!document.getElementById("convoThinking")`, 10000);
+  }
   // ---------- round 8 (2026-12-19): words and the light inside the LIVE button, answer memory ----------
   await check("R8-1. the LIVE button shows the question and its reply, coloured by who said them, and the AI light", async () => {
     await evaluate(`NApp.showTab("live"); true`);
-    await until(`!document.getElementById("convoThinking")`, 30000); // the AI has finished earlier questions
+    await aiIdle();
     await type("ไอน์สไตน์คือใคร");
     const q = await evaluate(`({ q: document.getElementById("liveQ").textContent, cls: document.getElementById("liveQ").className })`);
     assert(q.q.includes("ไอน์สไตน์") && !/partial/.test(q.cls), "question line: " + JSON.stringify(q));
@@ -612,7 +620,7 @@ async function clearAppData() {
 
   await check("R8-2. the same question in other words is answered from memory, without the AI", async () => {
     await until(`NApp.memList().some(m => m.q === "ไอน์สไตน์คือใคร")`, 10000);
-    await until(`!document.getElementById("convoThinking")`, 30000);
+    await aiIdle();
     const before = requests().filter(r => r.path === "/api/chat").length;
     await type("ไอน์สไตน์เป็นใครครับ");
     const bot = await until(`(() => { const c = JSON.parse(localStorage.getItem("nLiveConvo") || "[]"); const m = c[c.length - 1]; return m && m.who === "bot" && m.src === "ความจำ" ? m : null; })()`, 10000);
@@ -624,11 +632,11 @@ async function clearAppData() {
   });
 
   await check("R8-3. a different question is not answered from memory; questions with ตั้ง/เปิด are remembered", async () => {
-    await until(`!document.getElementById("convoThinking")`, 30000);
+    await aiIdle();
     await type("นิวตันคือใคร");
     const m = await until(`(() => { const c = JSON.parse(localStorage.getItem("nLiveConvo") || "[]"); const m = c[c.length - 1]; return m && m.who === "app" && !m.thinking ? m : null; })()`, 20000);
     assert(m.who === "app", "not sent to the AI: " + JSON.stringify(m));
-    await until(`!document.getElementById("convoThinking")`, 30000);
+    await aiIdle();
     await type("วัดพระแก้วตั้งอยู่ที่ไหน");
     await until(`NApp.memList().some(m => m.q === "วัดพระแก้วตั้งอยู่ที่ไหน")`, 20000);
   });
