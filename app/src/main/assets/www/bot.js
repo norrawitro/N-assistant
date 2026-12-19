@@ -151,7 +151,7 @@
   // ---------- close-match layer ----------
   // Each word group stands for one idea. An intent fires when the sentence holds the ideas it needs, in any order.
   const GROUPS = {
-    NOTE: /จด|บันทึก|โน้ต|เมโม|memo|ที่เขียนไว้|ที่จำไว้/,
+    NOTE: /จด(?!หมาย)|บันทึก|โน้ต|เมโม|memo|ที่เขียนไว้|ที่จำไว้/, // จดหมาย (a letter) is not a note
     WHAT: /อะไร|เรื่องไหน|อันไหน/,
     ALL: /บ้าง|ทั้งหมด|หมดเลย|รายการ|ทุกอัน|ทุกเรื่อง/,
     SHOW: /ดู|อ่าน|ทวน|เช็ค|เช็ก|บอก|เปิด|แสดง|ฟัง/,
@@ -165,6 +165,7 @@
     THOUGHT: /ควร|คิดว่า|ช่วยคิด|ยังไง|อย่างไร|ทำไม|แนะนำ|สรุป|วิเคราะห์|เป็นไง|ดีไหม|ตอนไหน/
   };
   const has = (t, g) => GROUPS[g].test(t);
+  const WHERE_ME = /^(ตอนนี้|เดี๋ยวนี้)?\s*(ฉัน|ผม|เรา|หนู|ตัวเอง)?\s*(ตอนนี้|เดี๋ยวนี้)?\s*(อยู่|ถึง)\s*(ที่|ตรง)?\s*ไหน|(ฉัน|ผม|เรา|หนู)\s*(ตอนนี้)?\s*อยู่\s*(ที่|ตรง)?\s*ไหน|ตำแหน่ง(ของ)?(ฉัน|ผม|เรา)|ตอนนี้อยู่(ที่|ตรง)?ไหน/;
   /** The words of the sentence that are not command words: the subject to search for. */
   function subjectOf(t) {
     const m = t.match(/(?:เรื่อง|เกี่ยวกับ)\s*(.+)$/);
@@ -270,7 +271,8 @@
         if (place && text) return { type: "placeReminder", when, place, text };
       }
     }
-    if (/(ตอนนี้|อยู่).{0,6}(อยู่)?(ที่)?ไหน|ฉันอยู่ที่ไหน|ผมอยู่ที่ไหน|อยู่ตรงไหน/.test(t) && t.length <= 30 && !/ไฟล์|บันทึก|โน้ต|จด|กุญแจ/.test(t)) return { type: "whereNow" };
+    // Only about the person: "ตอนนี้อยู่ที่ไหน", "ฉันอยู่ไหน". "วัดพระแก้วตั้งอยู่ที่ไหน" asks about a place and goes on.
+    if (WHERE_ME.test(t) && t.length <= 30 && !/ไฟล์|บันทึก|โน้ต|จด|กุญแจ/.test(t)) return { type: "whereNow" };
 
     // ----- reminders -----
     if (/(มี|ดู|ขอดู|รายการ).{0,12}เตือน|เตือนอะไร(บ้าง|ไว้)/.test(t)) return { type: "listReminders" };

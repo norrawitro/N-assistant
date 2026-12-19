@@ -1295,3 +1295,8 @@ Tests:
 - The new checks R8-1 to R8-4 failed on the first local run. One reason was the test itself: the AI was still busy, so the bot's "รับทราบ" reply showed in the button. That led to the question-plus-reply design. The other reason: another session was using the same emulator and put its own app in front. The local emulator then stopped, and the disk has only ~2 GB free, so a second emulator could not start. The final e2e run is on GitHub's emulator.
 
 Not tested on a real phone: the camera round trip (Live turning on again) and the voices.
+
+The GitHub e2e run found 3 more problems; all are fixed:
+- **Test setup:** after the R4 check cleared the app's data, Android took back the permissions. The notification permission dialog then stayed on top, so the app counted as not on screen and AI answers went to a notification instead of the page. The test now grants the permissions again after `pm clear`.
+- **Bot, places:** "วัดพระแก้วตั้งอยู่ที่ไหน" was answered as "where am I" (the phone's location). `whereNow` now needs the question to be about the person: ตอนนี้/ฉัน/ผม/เรา อยู่ไหน.
+- **Bot, notes:** "จดหมาย…คืออะไร" was guessed as "list my notes". จด no longer matches จดหมาย.
