@@ -225,6 +225,7 @@
     else if (!on) $("liveStatus").textContent = "ปิด Live อยู่";
     if (!on || state !== "listening") { $("livePartial").textContent = ""; $("liveSwitch").classList.remove("hearing"); }
     if (!on) $("micInfo").textContent = "";
+    boardLoop();
   }
   // Push-to-talk (Settings, on by default): the first tap opens Live, a tap while listening sends what was said at
   // once (no waiting for the pause), and a long press turns Live off. Without it a tap turns Live off as before.
@@ -386,6 +387,7 @@
     if (!String(t || "").trim()) return;
     addConvo("me", t);
     if (liveMode === "ai") handleHeard(t);
+    else if (liveMode === "call") boardSendText(t);
     else if (liveMode === "translate" && hooks.translate) hooks.translate(t);
   };
 
@@ -1302,16 +1304,18 @@
   let liveMode = "ai";
   try { liveMode = localStorage.getItem(LIVE_MODE_KEY) === "echo" ? "echo" : "ai"; } catch {}
   function setLiveMode(m) {
-    liveMode = m === "echo" || m === "translate" ? m : "ai";
+    liveMode = m === "echo" || m === "translate" || m === "call" ? m : "ai";
     try { localStorage.setItem(LIVE_MODE_KEY, liveMode); } catch {}
     $("modeAi").setAttribute("aria-pressed", String(liveMode === "ai"));
     $("modeEcho").setAttribute("aria-pressed", String(liveMode === "echo"));
     if ($("modeTr")) $("modeTr").setAttribute("aria-pressed", String(liveMode === "translate"));
+    if ($("modeCall")) $("modeCall").setAttribute("aria-pressed", String(liveMode === "call"));
     if (A && A.liveMode) A.liveMode(liveMode);
     if (hooks.liveMode) hooks.liveMode(liveMode); // translation mode sets the listening language
     if ($("liveSwitch").getAttribute("aria-checked") !== "true") {
       $("liveStatus").textContent = liveMode === "ai"
         ? `เปิด Live แล้วพูดภาษาไทย เรื่องง่ายๆ บอทตอบทันที เรื่องอื่นส่งให้ AI (${aiName()})`
+        : liveMode === "call" ? "เปิด Live แล้วพูดภาษาไทย — ส่งข้อความเข้ากระดาน และอ่านคำตอบของ agent ให้ฟัง"
         : liveMode === "translate" ? `เปิด Live แล้วพูด แอปจะแปลให้ด้วย AI (${aiName()})`
         : "เปิด Live แล้วพูดภาษาไทย แอปจะพูดสิ่งที่ได้ยินกลับ (ไม่ใช้ AI)";
     }
@@ -1323,6 +1327,75 @@
     if (s.provider === "openai") { const o = [...$("sOtherPreset").options].find(x => x.value && x.value === String(s.otherUrl || "").replace(/\/+$/, "")); return (o ? o.textContent : "ผู้ให้บริการอื่น") + (s.otherModel ? " " + s.otherModel : ""); }
     return "AI ในเครื่อง";
   };
+  // ---------- Call mode: talk with the agent through the WWW board (agent chat) ----------
+  // While Live is on in call mode the page polls the board every 3 seconds: new messages from the agent
+  // are spoken aloud (liveReply); what the user says is sent to the board as text (handlers.liveHeard).
+  let boardLastId = 0, boardBusy = false, boardTimer = null;
+  function boardCfg() {
+    let s = {};
+    try { s = JSON.parse(A && A.boardGet ? A.boardGet() : "{}"); } catch (e) {}
+    return NBoard ? NBoard.cfg(s) : { base: "", pw: "", from: "gnoom", to: "agent" };
+  }
+  function boardCfgFromUi() {
+    return NBoard.cfg({
+      base: $("boardBase").value.trim(),
+      pw: $("boardPw").value,
+      from: $("boardFrom").value.trim(),
+      to: $("boardTo").value.trim(),
+    });
+  }
+  function boardFillUi() {
+    if (!$("boardBase")) return;
+    const c = boardCfg();
+    $("boardBase").value = c.base;
+    $("boardPw").value = c.pw;
+    $("boardFrom").value = c.from;
+    $("boardTo").value = c.to;
+  }
+  function boardPollNow() {
+    if (!A || !A.boardPoll || boardBusy) return;
+    boardBusy = true;
+    A.boardPoll("loop", boardLastId);
+  }
+  function boardLoop() {
+    if (boardTimer) { clearInterval(boardTimer); boardTimer = null; }
+    if (liveOn() && liveMode === "call") {
+      boardPollNow();
+      boardTimer = setInterval(boardPollNow, 3000);
+    }
+  }
+  function boardSendText(t) { if (A && A.boardSend) A.boardSend("s", t); }
+  handlers.boardMsgs = d => {
+    boardBusy = false;
+    if (!d) return;
+    if (d.id === "test" && $("boardTestMsg")) {
+      $("boardTestMsg").textContent = d.error
+        ? "ไม่สำเร็จ: " + d.error
+        : "เชื่อมต่อได้ · เห็นข้อความล่าสุด " + (Array.isArray(d.messages) ? d.messages.length : 0) + " รายการ";
+      return;
+    }
+    if (liveMode !== "call" || !liveOn()) return;
+    if (d.error) { $("liveStatus").textContent = "เชื่อมต่อกระดานไม่ได้: " + d.error; return; }
+    const c = boardCfg();
+    const msgs = Array.isArray(d.messages) ? d.messages : [];
+    const fresh = NBoard.newForMe(msgs, boardLastId, c.from);
+    if (msgs.length) boardLastId = Math.max(boardLastId, NBoard.maxId(msgs));
+    fresh.forEach(m => liveReply(String(m.text || ""), "app", { src: "กระดาน · " + (m.sender || "") }));
+  };
+  handlers.boardSent = d => {
+    if (d && d.error && liveMode === "call" && liveOn()) liveReply("ส่งข้อความเข้ากระดานไม่ได้: " + d.error, "bot");
+  };
+  if ($("boardSave")) $("boardSave").addEventListener("click", () => {
+    const c = boardCfgFromUi();
+    if (A && A.boardSave) A.boardSave(c.base, c.pw, c.from, c.to);
+    if ($("boardTestMsg")) $("boardTestMsg").textContent = "บันทึกแล้ว";
+  });
+  if ($("boardTest")) $("boardTest").addEventListener("click", () => {
+    const c = boardCfgFromUi();
+    if (A && A.boardSave) A.boardSave(c.base, c.pw, c.from, c.to);
+    if ($("boardTestMsg")) $("boardTestMsg").textContent = "กำลังทดสอบ…";
+    if (A && A.boardPoll) A.boardPoll("test", 0);
+  });
   // ---------- one list of AI choices: the Live switcher, the fallback AI and the per-answer label all use it ----------
   function aiChoices() {
     const s = settings(), list = profiles();
@@ -1369,6 +1442,7 @@
     addConvo("note", "เปลี่ยน AI ที่ใช้ตอบเป็น " + choiceLabel(id));
   });
   $("modeAi").addEventListener("click", () => setLiveMode("ai"));
+  if ($("modeCall")) $("modeCall").addEventListener("click", () => setLiveMode("call"));
   $("modeEcho").addEventListener("click", () => setLiveMode("echo"));
   if ($("modeTr")) $("modeTr").addEventListener("click", () => setLiveMode("translate"));
 
@@ -2489,7 +2563,7 @@ ${contextText(date)}
   migrateNotes(); migrateChat();
   if (A && A.setPlaceRules) A.setPlaceRules(JSON.stringify(placeRules())); // native copy for the event receiver
   pruneMem();
-  hydrate(); renderHistory(); renderKb(); renderMem(); renderFaq(); renderWake(); setLiveMode(liveMode); showTab("live");
+  hydrate(); renderHistory(); renderKb(); renderMem(); renderFaq(); renderWake(); setLiveMode(liveMode); boardFillUi(); showTab("live");
   if (A) {
     A.setReminders(JSON.stringify(reminders()));
     if (!docs.settings) pushAlarms(); else syncPrep();
