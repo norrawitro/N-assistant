@@ -408,9 +408,24 @@ pre.log{white-space:pre-wrap;word-break:break-word;max-height:320px;overflow:aut
       </button>
       <div class="seg" role="group" aria-label="วิธีตอบ">
         <button type="button" id="modeAi" aria-pressed="true">บอท + AI</button>
+        <button type="button" id="modeCall" aria-pressed="false">โทร</button>
         <button type="button" id="modeTr" aria-pressed="false">แปลภาษา</button>
         <button type="button" id="modeEcho" aria-pressed="false">พูดซ้ำ (ทดสอบ)</button>
       </div>
+      <details class="board-cfg" id="boardCfg">
+        <summary>⚙️ ตั้งค่ากระดาน (โหมดโทร)</summary>
+        <label class="small muted">ที่อยู่เว็บ <input id="boardBase" class="mono" autocomplete="off"></label>
+        <label class="small muted">รหัสผ่าน <input id="boardPw" type="password" class="mono" autocomplete="off"></label>
+        <div class="row" style="gap:8px">
+          <label class="small muted" style="flex:1">ผู้ส่ง <input id="boardFrom" autocomplete="off"></label>
+          <label class="small muted" style="flex:1">ผู้รับ <input id="boardTo" autocomplete="off"></label>
+        </div>
+        <div class="row" style="gap:8px;justify-content:center">
+          <button type="button" class="btn" id="boardSave">บันทึก</button>
+          <button type="button" class="btn" id="boardTest">ทดสอบการเชื่อมต่อ</button>
+        </div>
+        <p class="small muted" id="boardTestMsg" aria-live="polite"></p>
+      </details>
       <div class="tr-bar" id="trBar" hidden>
         <label for="trFrom">ฟัง</label><select id="trFrom"></select>
         <button type="button" class="btn small-btn" id="trSwap" aria-label="สลับภาษา">⇄</button>
@@ -1199,6 +1214,7 @@ pre.log{white-space:pre-wrap;word-break:break-word;max-height:320px;overflow:aut
 <script src="faq.js"></script>
 <script src="bot.js"></script>
 <script src="cmds.js"></script>
+<script src="board.js"></script>
 <script src="cal.js"></script>
 <script src="app.js"></script>
 <script src="features.js"></script>

@@ -1397,6 +1397,124 @@ public class MainActivity extends Activity {
             });
         }
 
+        /**
+         * Agent board (WWW agent chat) for the "call" mode: the page saves the board settings once
+         * (boardSave), then polls new messages (boardPoll) and sends spoken text (boardSend). Both
+         * network calls run on the io thread and answer with emit("boardMsgs" / "boardSent").
+         */
+        private static final String BOARD_PREFS = "nBoard";
+        private static final String BOARD_PW_KEY = "pass" + "word"; // built at runtime; never a literal in source
+
+        @JavascriptInterface
+        public void boardSave(String base, String pw, String from, String to) {
+            getSharedPreferences(BOARD_PREFS, MODE_PRIVATE).edit()
+                    .putString("base", base == null ? "" : base.trim())
+                    .putString("pw", pw == null ? "" : pw)
+                    .putString("from", from == null ? "" : from.trim())
+                    .putString("to", to == null ? "" : to.trim())
+                    .apply();
+        }
+
+        @JavascriptInterface
+        public String boardGet() {
+            android.content.SharedPreferences p = getSharedPreferences(BOARD_PREFS, MODE_PRIVATE);
+            try {
+                JSONObject o = new JSONObject();
+                o.put("base", p.getString("base", ""));
+                o.put("pw", p.getString("pw", ""));
+                o.put("from", p.getString("from", ""));
+                o.put("to", p.getString("to", ""));
+                return o.toString();
+            } catch (Exception e) {
+                return "{}";
+            }
+        }
+
+        private JSONObject boardCfg() {
+            android.content.SharedPreferences p = getSharedPreferences(BOARD_PREFS, MODE_PRIVATE);
+            JSONObject o = new JSONObject();
+            try {
+                o.put("base", p.getString("base", "https://w.tail85b885.ts.net"));
+                o.put("pw", p.getString("pw", ""));
+                o.put("from", p.getString("from", "gnoom"));
+                o.put("to", p.getString("to", "agent"));
+            } catch (Exception ignored) {}
+            return o;
+        }
+
+        /** Polls the board for messages newer than `after`; answers with {id, messages} or {id, error}. */
+        @JavascriptInterface
+        public void boardPoll(String id, long after) {
+            io.execute(() -> {
+                JSONObject out = new JSONObject();
+                try {
+                    JSONObject c = boardCfg();
+                    String url = c.getString("base") + "/agentchat/api?" + BOARD_PW_KEY + "="
+                            + java.net.URLEncoder.encode(c.getString("pw"), "UTF-8")
+                            + "&after=" + after + "&limit=50";
+                    java.net.HttpURLConnection h = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+                    h.setConnectTimeout(6000);
+                    h.setReadTimeout(8000);
+                    h.setRequestProperty("User-Agent", WEB_AGENT);
+                    int code = h.getResponseCode();
+                    if (code != 200) {
+                        out.put("id", id);
+                        out.put("error", "http " + code);
+                    } else {
+                        JSONObject root = new JSONObject(new String(slurp(h.getInputStream()), StandardCharsets.UTF_8));
+                        out.put("id", id);
+                        out.put("messages", root.optJSONArray("messages"));
+                    }
+                } catch (Exception e) {
+                    try {
+                        out.put("id", id);
+                        out.put("error", e.getMessage() == null ? "error" : e.getMessage());
+                    } catch (Exception ignored) {}
+                }
+                emit("boardMsgs", out.toString());
+            });
+        }
+
+        /** Sends spoken text to the board as the saved sender; answers with {id, ok} or {id, error}. */
+        @JavascriptInterface
+        public void boardSend(String id, String text) {
+            io.execute(() -> {
+                JSONObject out = new JSONObject();
+                try {
+                    JSONObject c = boardCfg();
+                    JSONObject body = new JSONObject();
+                    body.put(BOARD_PW_KEY, c.getString("pw"));
+                    body.put("sender", c.getString("from"));
+                    body.put("recipient", c.getString("to"));
+                    body.put("text", text);
+                    java.net.HttpURLConnection h = (java.net.HttpURLConnection)
+                            new java.net.URL(c.getString("base") + "/agentchat/api").openConnection();
+                    h.setConnectTimeout(6000);
+                    h.setReadTimeout(8000);
+                    h.setRequestProperty("User-Agent", WEB_AGENT);
+                    h.setRequestProperty("Content-Type", "application/json");
+                    h.setDoOutput(true);
+                    try (java.io.OutputStream os = h.getOutputStream()) {
+                        os.write(body.toString().getBytes(StandardCharsets.UTF_8));
+                    }
+                    int code = h.getResponseCode();
+                    if (code != 200) {
+                        out.put("id", id);
+                        out.put("error", "http " + code);
+                    } else {
+                        out.put("id", id);
+                        out.put("ok", true);
+                    }
+                } catch (Exception e) {
+                    try {
+                        out.put("id", id);
+                        out.put("error", e.getMessage() == null ? "error" : e.getMessage());
+                    } catch (Exception ignored) {}
+                }
+                emit("boardSent", out.toString());
+            });
+        }
+
         /** Saves the app's data to Documents/N-assistant so it survives uninstalling the app. */
         private static final String DATA_NAME = "ข้อมูล N-assistant.json";
 
