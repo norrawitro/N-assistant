@@ -1310,3 +1310,23 @@ The owner asked: an answer longer than the button should move up as it is spoken
 - Tests: JS unit tests 41/41; new e2e checks R9-1 and R9-2 (see the CI run of the PR).
 - Known edge: restarting read-aloud inside Live in the middle of a sentence may leave that one sentence not followed.
 - Not tested with a real Thai voice on a phone.
+
+## 2026-12-25: round 9, call mode — talk with the agent through the WWW board (agent chat)
+
+Request: the owner wants to "call" the agent — the app reads new messages in the agent chat board (WWW `/agentchat`) and speaks them aloud automatically, and when the owner speaks, the speech is turned into text and sent to the board. The loop runs while the Live switch is on.
+
+What was built:
+- **A "โทร" (call) mode button on the Live page** (bot + AI | call | translate | echo):
+  - With Live on in call mode the page polls the board every 3 seconds.
+  - New messages from the agent (not sent by me) are spoken with the phone's TTS and shown in the conversation log.
+  - What the owner says (Thai STT) is sent to the board as text and shown as the user's line.
+  - Status light and headset barge-in work like the other modes; on-screen only, like all of Live.
+- **Board settings block on the Live page** (collapsible): web address (default w.tail85b885.ts.net), password, sender (default gnoom), recipient (default agent), with save and test-connection buttons.
+- **Native bridge** (`MainActivity.Bridge`): `boardSave`/`boardGet` (settings in SharedPreferences `nBoard`) + `boardPoll` (GET `/agentchat/api?after=`) + `boardSend` (POST) — HTTP on the io thread, answered with emit `boardMsgs`/`boardSent`.
+- **`board.js`** — pure logic: `newForMe` (new messages, not mine), `maxId`, `cfg` (defaults) + `tests/board.test.js` (3 checks); `tests/html.test.js` updated for the new script order.
+- Message format follows agents-chat: sender/recipient/date/time + body, one message = one MD file (server side is the WWW `/agentchat` feature, branch `claude/agent-chat` in the NRW repo).
+
+Limits:
+- The board password is stored in SharedPreferences in plain text, like the other keys in the app.
+- Polling every 3 s — an agent reply is spoken at most ~3 s after it is posted.
+- The agent side (who answers in the board) is separate work, e.g. a cron that polls the board and replies.
