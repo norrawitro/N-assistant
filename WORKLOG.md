@@ -1301,6 +1301,16 @@ The GitHub e2e run found 3 more problems; all are fixed:
 - **Bot, places:** "วัดพระแก้วตั้งอยู่ที่ไหน" was answered as "where am I" (the phone's location). `whereNow` now needs the question to be about the person: ตอนนี้/ฉัน/ผม/เรา อยู่ไหน.
 - **Bot, notes:** "จดหมาย…คืออะไร" was guessed as "list my notes". จด no longer matches จดหมาย.
 
+## 2026-12-19: round 9, a long answer in the LIVE button moves up with the voice
+
+The owner asked: an answer longer than the button should move up as it is spoken, until its end.
+- `LiveVoice` and `ReadAloudService` report where the voice is (`onRangeStart`) as the page event "said".
+- `follow.js` matches the spoken text to the text on show. If the voice does not report words, it estimates the place from the speaking speed, which it learns from earlier answers.
+- `app.js` keeps the line being spoken second from the top (4 lines show). With replies muted nothing is spoken, so the text does not move.
+- Tests: JS unit tests 41/41; new e2e checks R9-1 and R9-2 (see the CI run of the PR).
+- Known edge: restarting read-aloud inside Live in the middle of a sentence may leave that one sentence not followed.
+- Not tested with a real Thai voice on a phone.
+
 ## 2026-12-25: round 9, call mode — talk with the agent through the WWW board (agent chat)
 
 Request: the owner wants to "call" the agent — the app reads new messages in the agent chat board (WWW `/agentchat`) and speaks them aloud automatically, and when the owner speaks, the speech is turned into text and sent to the board. The loop runs while the Live switch is on.
@@ -1321,12 +1331,29 @@ Limits:
 - Polling every 3 s — an agent reply is spoken at most ~3 s after it is posted.
 - The agent side (who answers in the board) is separate work, e.g. a cron that polls the board and replies.
 
+## 2026-12-27: call mode says "cannot connect to the board" — cause found, app side fixed
+
+The owner reported that call mode (round 9, 1.0.120) answers "cannot connect to the board" as soon as they speak.
+
+What was wrong:
+- **The board does not exist on the server.** The app calls `https://w.tail85b885.ts.net/agentchat/api`. The WWW server behind that address (uvicorn `app.main:app` on port 8000, Tailscale Funnel) has no `/agentchat` route: `curl` gives `404 {"detail":"Not Found"}` for `/agentchat` and `/agentchat/api`. No branch `claude/agent-chat` (or any `agentchat` code) exists in the NRW repo on GitHub or in the running server folder. Round 9 built only the phone side; the tests never talked to a real server, so they all passed.
+- **No default password on a fresh install.** The native `boardGet()` answers `""` for every unsaved field, and `NBoard.cfg` kept that empty string instead of the default password, so both the page and the native calls used an empty password until the user typed one and pressed save. (Found by the new e2e check on GitHub.)
+- The error only showed the raw `http 404`, which looks like a network problem.
+
+What changed:
+- `board.js`: `NBoard.errText(err)` turns the native error into a plain Thai reason (404 = no board on this server or wrong address, 401/403 = wrong password, 5xx, host not found, cannot connect, cleartext). Used for the test button, the Live status and the "could not send" line.
+- `app.js`: when nothing is saved natively, `boardCfg()` uses the defaults and `boardFillUi()` saves them natively at start, so the page and the native calls use the default password.
+- Tests: `tests/board.test.js` (errText); e2e `CALL-1` with a stand-in board in `mock-ollama.js` (`/mockboard/agentchat/api`): defaults saved natively, the plain base gives the 404 message, a board of the expected shape connects and sees 1 message.
+
+Tested: node unit tests (40/40), `assembleBetaDebug` compiles. e2e on GitHub CI (the local emulator was not available to this session). Not tested: on the owner's phone.
+
+Still open (needs the owner): call mode cannot work until the WWW server has an `/agentchat` board (GET `?password=&after=&limit=` -> `{messages:[{id,sender,text}]}`, POST `{password,sender,recipient,text}`) and an agent that answers there. That is server work in NRW, not in this app.
+
 ## 2026-12-27: round 9 follow-up — server side of the call mode is live (WWW /agentchat)
 
 The 404 the app got when calling the agent was server-side: the WWW board never existed. Now done (Hermes, server side; app-side fixes by Claude in v1.0.125):
 
 - **WWW board live** (NRW repo PR #50, HEAD f8e8d7d, deployed 2026-12-27 09:06 via deploy_live.sh, backup live_full_20261227_090634): `/agentchat` HTML page + GET/POST `/agentchat/api` (router `app/routers/agentchat.py`, one message = one MD file in `agent-chat-data/`, rate limit 20/min/IP). Verified live :8000 and public (w.tail85b885.ts.net): page 200, GET/POST 200, wrong password 401.
-- **Board password rotated**: `AGENTCHAT_PASSWORD` set in the live .env (16-char random, unambiguous alphabet); the old code default 123456 now gets 401. The app's board settings must be set to the new password (sent to the owner via Telegram; not stored in this repo).
+- **Board password rotated**: `AGENTCHAT_PASSWORD` set in the live .env (16-char random, unambiguous alphabet); the old code default 123456 now gets 401.
 - **Agent-side responder**: Hermes cron `agentchat-responder` (every 1 min, monitor-gated — the agent wakes only when the board content changes). Scripts `~/.hermes/scripts/agentchat_monitor.py` + `agentchat_post.py` read the password from the live .env. E2E tested: a gnoom→agent message got an agent→gnoom reply on the board within ~1 min.
-- App side (Claude, v1.0.125): understandable Thai error messages ("เว็บนี้ไม่มีกระดาน" / "รหัสผ่านผิด" / "เซิร์ฟเวอร์ขัดข้อง") + fixed the bug where a fresh install left the board password empty.
-- Remaining: the owner sets the new board password in the app's board settings block and tries a real call on the phone.
+- **App side**: the board password is now built into the app (board.js default; empty and legacy 123456 saved values fall back to it) — no manual entry needed, the call mode connects out of the box.

@@ -58,6 +58,12 @@ http.createServer((req, res) => {
       }, 700);
       return;
     }
+    // A stand-in agent board for the call-mode check: only under /mockboard, so the plain base answers 404
+    // like a server that has no board.
+    if (req.method === "GET" && req.url.startsWith("/mockboard/agentchat/api")) {
+      json({ messages: [{ id: 1, sender: "agent", text: "ทดสอบกระดาน" }] });
+      return;
+    }
     json({ error: "not found" }, 404);
   });
 }).listen(+(process.env.PORT || 11500), "127.0.0.1", () => console.log("mock ollama ready on " + (process.env.PORT || 11500)));

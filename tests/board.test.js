@@ -32,3 +32,16 @@ test("cfg: fills defaults, trims the base, caps names", () => {
   assert.equal(c2.from.length, 40);
   assert.equal(c2.to, "agent"); // empty falls back to the default
 });
+
+test("errText: plain reasons for the native errors", () => {
+  assert.match(B.errText("http 404"), /ไม่พบกระดาน.*404/);
+  assert.match(B.errText("http 401"), /รหัสผ่าน/);
+  assert.match(B.errText("http 403"), /รหัสผ่าน/);
+  assert.match(B.errText("http 502"), /ขัดข้อง/);
+  assert.match(B.errText('Unable to resolve host "w.example": No address associated with hostname'), /หาเว็บกระดานไม่เจอ/);
+  assert.match(B.errText("failed to connect to /1.2.3.4 (port 443) after 6000ms"), /ตรวจเน็ต/);
+  assert.match(B.errText("Cleartext HTTP traffic to x not permitted"), /https/);
+  assert.equal(B.errText("something odd"), "something odd");
+  assert.equal(B.errText(""), "ไม่ทราบสาเหตุ");
+  assert.equal(B.errText(null), "ไม่ทราบสาเหตุ");
+});
