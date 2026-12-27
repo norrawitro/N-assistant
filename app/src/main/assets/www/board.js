@@ -13,7 +13,7 @@
 
   const DEF = {
     base: "https://w.tail85b885.ts.net",
-    pw: "8J7tJBD5vUxHPawt",
+    pw: "", // never build the board password into the app: the repo and the APKs are public. The owner types it once in the board settings and the phone keeps it.
     from: "gnoom",
     to: "agent",
   };
