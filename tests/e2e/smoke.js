@@ -650,6 +650,22 @@ async function clearAppData() {
     assert(r.resume === "function" && r.read === "function" && r.light === "function", JSON.stringify(r));
   });
 
+  // ---------- call mode board (2026-12-27): the native side has the password, errors say what they mean ----------
+  await check("CALL-1. board: saved natively at start, 404 explained, a board of the right shape connects", async () => {
+    await evaluate(`NApp.showTab("live"); true`);
+    const saved = await evaluate(`JSON.parse(window.Android.boardGet() || "{}")`);
+    assert(saved.base && saved.pw === "123456", "defaults not saved natively: " + JSON.stringify({ base: saved.base, pw: saved.pw ? "set" : "" }));
+    const test = async base => {
+      await evaluate(`(() => { document.getElementById("boardCfg").open = true; document.getElementById("boardBase").value = ${JSON.stringify(base)}; document.getElementById("boardTest").click(); return true; })()`);
+      return until(`(() => { const t = document.getElementById("boardTestMsg").textContent; return t && t !== "กำลังทดสอบ…" ? t : null; })()`, 20000);
+    };
+    const miss = await test("http://127.0.0.1:11434");
+    assert(miss.includes("ไม่พบกระดาน") && miss.includes("404"), "404 message: " + miss);
+    const ok = await test("http://127.0.0.1:11434/mockboard");
+    assert(ok.startsWith("เชื่อมต่อได้") && ok.includes("1 รายการ"), "board of the right shape: " + ok);
+    await evaluate(`(() => { document.getElementById("boardBase").value = NBoard.DEF.base; document.getElementById("boardSave").click(); return true; })()`);
+  });
+
   await check("delete everything", async () => {
     await evaluate(`NApp.showTab("settings"); document.getElementById("dataShow").click(); const c = document.getElementById("wipeConfirm"); c.value = "ลบทั้งหมด"; c.dispatchEvent(new Event("input")); window.alert = () => {}; setTimeout(() => document.getElementById("wipeBtn").click(), 100); true`);
     await sleep(1500);

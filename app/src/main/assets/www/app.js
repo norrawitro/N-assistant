@@ -1347,6 +1347,11 @@
   function boardFillUi() {
     if (!$("boardBase")) return;
     const c = boardCfg();
+    // Nothing saved yet: store the defaults natively too, so the native calls use the password the page shows
+    // (the native side had no default password and sent an empty one until the user pressed save).
+    let saved = {};
+    try { saved = JSON.parse(A && A.boardGet ? A.boardGet() : "{}"); } catch (e) {}
+    if (A && A.boardSave && !saved.base) A.boardSave(c.base, c.pw, c.from, c.to);
     $("boardBase").value = c.base;
     $("boardPw").value = c.pw;
     $("boardFrom").value = c.from;
@@ -1370,12 +1375,12 @@
     if (!d) return;
     if (d.id === "test" && $("boardTestMsg")) {
       $("boardTestMsg").textContent = d.error
-        ? "ไม่สำเร็จ: " + d.error
+        ? "ไม่สำเร็จ: " + NBoard.errText(d.error)
         : "เชื่อมต่อได้ · เห็นข้อความล่าสุด " + (Array.isArray(d.messages) ? d.messages.length : 0) + " รายการ";
       return;
     }
     if (liveMode !== "call" || !liveOn()) return;
-    if (d.error) { $("liveStatus").textContent = "เชื่อมต่อกระดานไม่ได้: " + d.error; return; }
+    if (d.error) { $("liveStatus").textContent = "เชื่อมต่อกระดานไม่ได้: " + NBoard.errText(d.error); return; }
     const c = boardCfg();
     const msgs = Array.isArray(d.messages) ? d.messages : [];
     const fresh = NBoard.newForMe(msgs, boardLastId, c.from);
@@ -1383,7 +1388,7 @@
     fresh.forEach(m => liveReply(String(m.text || ""), "app", { src: "กระดาน · " + (m.sender || "") }));
   };
   handlers.boardSent = d => {
-    if (d && d.error && liveMode === "call" && liveOn()) liveReply("ส่งข้อความเข้ากระดานไม่ได้: " + d.error, "bot");
+    if (d && d.error && liveMode === "call" && liveOn()) liveReply("ส่งข้อความเข้ากระดานไม่ได้: " + NBoard.errText(d.error), "bot");
   };
   if ($("boardSave")) $("boardSave").addEventListener("click", () => {
     const c = boardCfgFromUi();

@@ -1320,3 +1320,21 @@ Limits:
 - The board password is stored in SharedPreferences in plain text, like the other keys in the app.
 - Polling every 3 s — an agent reply is spoken at most ~3 s after it is posted.
 - The agent side (who answers in the board) is separate work, e.g. a cron that polls the board and replies.
+
+## 2026-12-27: call mode says "cannot connect to the board" — cause found, app side fixed
+
+The owner reported that call mode (round 9, 1.0.120) answers "cannot connect to the board" as soon as they speak.
+
+What was wrong:
+- **The board does not exist on the server.** The app calls `https://w.tail85b885.ts.net/agentchat/api`. The WWW server behind that address (uvicorn `app.main:app` on port 8000, Tailscale Funnel) has no `/agentchat` route: `curl` gives `404 {"detail":"Not Found"}` for `/agentchat` and `/agentchat/api`. No branch `claude/agent-chat` (or any `agentchat` code) exists in the NRW repo on GitHub or in the running server folder. Round 9 built only the phone side; the tests never talked to a real server, so they all passed.
+- **The native side had no default password.** The page showed the default password, but `boardCfg()` in Java used an empty one until the user pressed save.
+- The error only showed the raw `http 404`, which looks like a network problem.
+
+What changed:
+- `board.js`: `NBoard.errText(err)` turns the native error into a plain Thai reason (404 = no board on this server or wrong address, 401/403 = wrong password, 5xx, host not found, cannot connect, cleartext). Used for the test button, the Live status and the "could not send" line.
+- `app.js` `boardFillUi()`: when nothing is saved natively, the defaults are saved at start, so the native calls use the password the page shows.
+- Tests: `tests/board.test.js` (errText); e2e `CALL-1` with a stand-in board in `mock-ollama.js` (`/mockboard/agentchat/api`): defaults saved natively, the plain base gives the 404 message, a board of the expected shape connects and sees 1 message.
+
+Tested: node unit tests (40/40), `assembleBetaDebug` compiles. e2e on GitHub CI (the local emulator was not available to this session). Not tested: on the owner's phone.
+
+Still open (needs the owner): call mode cannot work until the WWW server has an `/agentchat` board (GET `?password=&after=&limit=` -> `{messages:[{id,sender,text}]}`, POST `{password,sender,recipient,text}`) and an agent that answers there. That is server work in NRW, not in this app.
