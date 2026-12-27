@@ -1327,12 +1327,12 @@ The owner reported that call mode (round 9, 1.0.120) answers "cannot connect to 
 
 What was wrong:
 - **The board does not exist on the server.** The app calls `https://w.tail85b885.ts.net/agentchat/api`. The WWW server behind that address (uvicorn `app.main:app` on port 8000, Tailscale Funnel) has no `/agentchat` route: `curl` gives `404 {"detail":"Not Found"}` for `/agentchat` and `/agentchat/api`. No branch `claude/agent-chat` (or any `agentchat` code) exists in the NRW repo on GitHub or in the running server folder. Round 9 built only the phone side; the tests never talked to a real server, so they all passed.
-- **The native side had no default password.** The page showed the default password, but `boardCfg()` in Java used an empty one until the user pressed save.
+- **No default password on a fresh install.** The native `boardGet()` answers `""` for every unsaved field, and `NBoard.cfg` kept that empty string instead of the default password, so both the page and the native calls used an empty password until the user typed one and pressed save. (Found by the new e2e check on GitHub.)
 - The error only showed the raw `http 404`, which looks like a network problem.
 
 What changed:
 - `board.js`: `NBoard.errText(err)` turns the native error into a plain Thai reason (404 = no board on this server or wrong address, 401/403 = wrong password, 5xx, host not found, cannot connect, cleartext). Used for the test button, the Live status and the "could not send" line.
-- `app.js` `boardFillUi()`: when nothing is saved natively, the defaults are saved at start, so the native calls use the password the page shows.
+- `app.js`: when nothing is saved natively, `boardCfg()` uses the defaults and `boardFillUi()` saves them natively at start, so the page and the native calls use the default password.
 - Tests: `tests/board.test.js` (errText); e2e `CALL-1` with a stand-in board in `mock-ollama.js` (`/mockboard/agentchat/api`): defaults saved natively, the plain base gives the 404 message, a board of the expected shape connects and sees 1 message.
 
 Tested: node unit tests (40/40), `assembleBetaDebug` compiles. e2e on GitHub CI (the local emulator was not available to this session). Not tested: on the owner's phone.

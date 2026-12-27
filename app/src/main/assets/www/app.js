@@ -1334,6 +1334,8 @@
   function boardCfg() {
     let s = {};
     try { s = JSON.parse(A && A.boardGet ? A.boardGet() : "{}"); } catch (e) {}
+    // Nothing saved yet: the native side answers "" for every field, which would hide the default password.
+    if (!s || !s.base) s = {};
     return NBoard ? NBoard.cfg(s) : { base: "", pw: "", from: "gnoom", to: "agent" };
   }
   function boardCfgFromUi() {
