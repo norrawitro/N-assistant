@@ -1301,6 +1301,16 @@ The GitHub e2e run found 3 more problems; all are fixed:
 - **Bot, places:** "วัดพระแก้วตั้งอยู่ที่ไหน" was answered as "where am I" (the phone's location). `whereNow` now needs the question to be about the person: ตอนนี้/ฉัน/ผม/เรา อยู่ไหน.
 - **Bot, notes:** "จดหมาย…คืออะไร" was guessed as "list my notes". จด no longer matches จดหมาย.
 
+## 2026-12-19: round 9, a long answer in the LIVE button moves up with the voice
+
+The owner asked: an answer longer than the button should move up as it is spoken, until its end.
+- `LiveVoice` and `ReadAloudService` report where the voice is (`onRangeStart`) as the page event "said".
+- `follow.js` matches the spoken text to the text on show. If the voice does not report words, it estimates the place from the speaking speed, which it learns from earlier answers.
+- `app.js` keeps the line being spoken second from the top (4 lines show). With replies muted nothing is spoken, so the text does not move.
+- Tests: JS unit tests 41/41; new e2e checks R9-1 and R9-2 (see the CI run of the PR).
+- Known edge: restarting read-aloud inside Live in the middle of a sentence may leave that one sentence not followed.
+- Not tested with a real Thai voice on a phone.
+
 ## 2026-12-25: round 9, call mode — talk with the agent through the WWW board (agent chat)
 
 Request: the owner wants to "call" the agent — the app reads new messages in the agent chat board (WWW `/agentchat`) and speaks them aloud automatically, and when the owner speaks, the speech is turned into text and sent to the board. The loop runs while the Live switch is on.
