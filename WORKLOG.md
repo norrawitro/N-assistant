@@ -1320,3 +1320,13 @@ Limits:
 - The board password is stored in SharedPreferences in plain text, like the other keys in the app.
 - Polling every 3 s — an agent reply is spoken at most ~3 s after it is posted.
 - The agent side (who answers in the board) is separate work, e.g. a cron that polls the board and replies.
+
+## 2026-12-27: round 9 follow-up — server side of the call mode is live (WWW /agentchat)
+
+The 404 the app got when calling the agent was server-side: the WWW board never existed. Now done (Hermes, server side; app-side fixes by Claude in v1.0.125):
+
+- **WWW board live** (NRW repo PR #50, HEAD f8e8d7d, deployed 2026-12-27 09:06 via deploy_live.sh, backup live_full_20261227_090634): `/agentchat` HTML page + GET/POST `/agentchat/api` (router `app/routers/agentchat.py`, one message = one MD file in `agent-chat-data/`, rate limit 20/min/IP). Verified live :8000 and public (w.tail85b885.ts.net): page 200, GET/POST 200, wrong password 401.
+- **Board password rotated**: `AGENTCHAT_PASSWORD` set in the live .env (16-char random, unambiguous alphabet); the old code default 123456 now gets 401. The app's board settings must be set to the new password (sent to the owner via Telegram; not stored in this repo).
+- **Agent-side responder**: Hermes cron `agentchat-responder` (every 1 min, monitor-gated — the agent wakes only when the board content changes). Scripts `~/.hermes/scripts/agentchat_monitor.py` + `agentchat_post.py` read the password from the live .env. E2E tested: a gnoom→agent message got an agent→gnoom reply on the board within ~1 min.
+- App side (Claude, v1.0.125): understandable Thai error messages ("เว็บนี้ไม่มีกระดาน" / "รหัสผ่านผิด" / "เซิร์ฟเวอร์ขัดข้อง") + fixed the bug where a fresh install left the board password empty.
+- Remaining: the owner sets the new board password in the app's board settings block and tries a real call on the phone.
