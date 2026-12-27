@@ -654,7 +654,7 @@ async function clearAppData() {
   await check("CALL-1. board: saved natively at start, 404 explained, a board of the right shape connects", async () => {
     await evaluate(`NApp.showTab("live"); true`);
     const saved = await evaluate(`JSON.parse(window.Android.boardGet() || "{}")`);
-    assert(saved.base && saved.pw === "123456", "defaults not saved natively: " + JSON.stringify({ base: saved.base, pw: saved.pw ? "set" : "" }));
+    assert(saved.base && saved.pw === "", "defaults not saved natively: " + JSON.stringify({ base: saved.base, pw: saved.pw ? "set" : "" }));
     const test = async base => {
       await evaluate(`(() => { document.getElementById("boardCfg").open = true; document.getElementById("boardBase").value = ${JSON.stringify(base)}; document.getElementById("boardTest").click(); return true; })()`);
       return until(`(() => { const t = document.getElementById("boardTestMsg").textContent; return t && t !== "กำลังทดสอบ…" ? t : null; })()`, 20000);
