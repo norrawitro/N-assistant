@@ -49,7 +49,9 @@
     const e = String(err == null ? "" : err).trim();
     const code = (e.match(/^http (\d{3})$/) || [])[1];
     if (code === "404") return "ไม่พบกระดานบนเว็บนี้ (http 404) — เซิร์ฟเวอร์ยังไม่มีหน้า /agentchat หรือที่อยู่เว็บผิด";
-    if (code === "401" || code === "403") return "รหัสผ่านกระดานไม่ถูก (http " + code + ")";
+    if (code === "401") return "รหัสผ่านกระดานไม่ถูก (http 401)";
+    // The board is open inside Tailscale only: a phone that is off Tailscale reaches it through Funnel and gets 403.
+    if (code === "403") return "กระดานใช้ได้เฉพาะในเครือข่าย Tailscale — เปิดแอป Tailscale ในมือถือแล้วลองใหม่ (http 403)";
     if (code && code[0] === "5") return "เซิร์ฟเวอร์กระดานขัดข้อง (http " + code + ")";
     if (code) return "เซิร์ฟเวอร์ตอบ http " + code;
     if (/resolve host|UnknownHost|No address associated/i.test(e)) return "หาเว็บกระดานไม่เจอ — ตรวจที่อยู่เว็บหรือเน็ต (" + e + ")";
