@@ -1348,3 +1348,12 @@ What changed:
 Tested: node unit tests (40/40), `assembleBetaDebug` compiles. e2e on GitHub CI (the local emulator was not available to this session). Not tested: on the owner's phone.
 
 Still open (needs the owner): call mode cannot work until the WWW server has an `/agentchat` board (GET `?password=&after=&limit=` -> `{messages:[{id,sender,text}]}`, POST `{password,sender,recipient,text}`) and an agent that answers there. That is server work in NRW, not in this app.
+
+## 2026-12-27: round 9 follow-up — server side of the call mode is live (WWW /agentchat)
+
+The 404 the app got when calling the agent was server-side: the WWW board never existed. Now done (Hermes, server side; app-side fixes by Claude in v1.0.125):
+
+- **WWW board live** (NRW repo PR #50, HEAD f8e8d7d, deployed 2026-12-27 09:06 via deploy_live.sh, backup live_full_20261227_090634): `/agentchat` HTML page + GET/POST `/agentchat/api` (router `app/routers/agentchat.py`, one message = one MD file in `agent-chat-data/`, rate limit 20/min/IP). Verified live :8000 and public (w.tail85b885.ts.net): page 200, GET/POST 200, wrong password 401.
+- **Board password rotated**: `AGENTCHAT_PASSWORD` set in the live .env (16-char random, unambiguous alphabet); the old code default 123456 now gets 401.
+- **Agent-side responder**: Hermes cron `agentchat-responder` (every 1 min, monitor-gated — the agent wakes only when the board content changes). Scripts `~/.hermes/scripts/agentchat_monitor.py` + `agentchat_post.py` read the password from the live .env. E2E tested: a gnoom→agent message got an agent→gnoom reply on the board within ~1 min.
+- **App side**: the board password is now built into the app (board.js default; empty and legacy 123456 saved values fall back to it) — no manual entry needed, the call mode connects out of the box.

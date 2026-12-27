@@ -45,3 +45,11 @@ test("errText: plain reasons for the native errors", () => {
   assert.equal(B.errText(""), "ไม่ทราบสาเหตุ");
   assert.equal(B.errText(null), "ไม่ทราบสาเหตุ");
 });
+
+test("cfg: board password — built-in default, empty and legacy saved values fall back", () => {
+  const def = B.cfg({});
+  assert.ok(def.pw.length >= 12); // a real password, not the old 6-digit default
+  assert.equal(B.cfg({ pw: "" }).pw, def.pw); // empty saved -> built-in default
+  assert.equal(B.cfg({ pw: "123456" }).pw, def.pw); // old default is dead on the server
+  assert.equal(B.cfg({ pw: "custom-pw" }).pw, "custom-pw"); // explicit saved value wins
+});

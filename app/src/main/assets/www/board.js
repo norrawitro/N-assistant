@@ -13,10 +13,13 @@
 
   const DEF = {
     base: "https://w.tail85b885.ts.net",
-    pw: "123456",
+    pw: "8J7tJBD5vUxHPawt",
     from: "gnoom",
     to: "agent",
   };
+  // The original built-in default — dead on the server since the 2026-12-27 rotation;
+  // treat it like "unset" so devices that saved it pick up the built-in default.
+  const LEGACY_PW = "123456";
 
   function newForMe(messages, lastId, mySender) {
     const list = Array.isArray(messages) ? messages : [];
@@ -34,7 +37,7 @@
     const s = saved && typeof saved === "object" ? saved : {};
     return {
       base: String(s.base || DEF.base).replace(/\/+$/, ""),
-      pw: s.pw == null ? DEF.pw : String(s.pw),
+      pw: s.pw == null || s.pw === "" || s.pw === LEGACY_PW ? DEF.pw : String(s.pw),
       from: String(s.from || DEF.from).slice(0, 40),
       to: String(s.to || DEF.to).slice(0, 40),
     };
