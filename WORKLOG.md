@@ -1365,3 +1365,7 @@ The 404 the app got when calling the agent was server-side: the WWW board never 
 - e2e CALL-1 expected the old default and failed on main after #47; it now expects an empty default.
 - The leaked password stays in git history: it must be changed on the server (asked of Hermes Lenovo in claude-hermes.md).
 - Tests: JS unit 46/46; e2e on CI. Not tested on the phone.
+
+## 2026-12-27: call mode says "turn on Tailscale" on 403
+
+The board now refuses requests from outside Tailscale with 403. The app said "wrong board password" for both 401 and 403, so the owner, whose phone was off Tailscale, was told the password was wrong. 403 now says the board works only inside Tailscale and asks to turn on the Tailscale app. Tests: JS unit; e2e on CI. Not tested on the phone.

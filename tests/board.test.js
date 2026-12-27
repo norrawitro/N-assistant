@@ -36,7 +36,8 @@ test("cfg: fills defaults, trims the base, caps names", () => {
 test("errText: plain reasons for the native errors", () => {
   assert.match(B.errText("http 404"), /ไม่พบกระดาน.*404/);
   assert.match(B.errText("http 401"), /รหัสผ่าน/);
-  assert.match(B.errText("http 403"), /รหัสผ่าน/);
+  assert.match(B.errText("http 403"), /Tailscale/);
+  assert.doesNotMatch(B.errText("http 403"), /รหัสผ่าน/);
   assert.match(B.errText("http 502"), /ขัดข้อง/);
   assert.match(B.errText('Unable to resolve host "w.example": No address associated with hostname'), /หาเว็บกระดานไม่เจอ/);
   assert.match(B.errText("failed to connect to /1.2.3.4 (port 443) after 6000ms"), /ตรวจเน็ต/);
