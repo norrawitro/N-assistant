@@ -34,6 +34,11 @@ final class LiveVoice implements RecognitionListener, TextToSpeech.OnInitListene
         void level(float loud, float hz, float floorDb, float db);
         /** Reading text aloud in Live: state playing (index = sentence), done or stopped. */
         void reading(int index, int total, String state);
+        /**
+         * Where the voice is in the text it speaks, so the page can scroll along: start (with the text and its speed),
+         * word (pos = the letter now being spoken; only with voices that report it), done or stop.
+         */
+        void saying(String state, String text, int pos, float rate);
     }
 
     private static final Locale THAI = new Locale("th", "TH");
@@ -318,21 +323,39 @@ final class LiveVoice implements RecognitionListener, TextToSpeech.OnInitListene
         tts = new TextToSpeech(ctx, this);
         tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
             @Override public void onStart(String id) {
+                if (id != null && id.startsWith("u")) started(id);
                 if (!reading || id == null || !id.startsWith("r")) return;
                 try {
                     int i = Integer.parseInt(id.substring(1));
                     main.post(() -> ev.reading(i, readTotal, "playing"));
                 } catch (NumberFormatException ignored) {}
+                started(id); // after the page has put the new sentence on show
             }
-            @Override public void onDone(String id) { main.post(LiveVoice.this::afterSpeaking); }
-            @Override public void onError(String id) { main.post(LiveVoice.this::afterSpeaking); }
+            @Override public void onRangeStart(String id, int start, int end, int frame) {
+                main.post(() -> { if (texts.containsKey(id)) ev.saying("word", "", start, 0); });
+            }
+            @Override public void onDone(String id) { ended(id, "done"); main.post(LiveVoice.this::afterSpeaking); }
+            @Override public void onError(String id) { ended(id, "stop"); main.post(LiveVoice.this::afterSpeaking); }
+            @Override public void onStop(String id, boolean interrupted) { ended(id, "stop"); }
         });
         listen();
+    }
+
+    /** The texts given to the voice and not finished yet, by utterance id. Main thread only. */
+    private final java.util.HashMap<String, String> texts = new java.util.HashMap<>();
+
+    private void started(String id) {
+        main.post(() -> { String t = texts.get(id); if (t != null) ev.saying("start", t, 0, id.startsWith("r") ? readSpeed : rate); });
+    }
+
+    private void ended(String id, String state) {
+        main.post(() -> { if (texts.remove(id) != null) ev.saying(state, "", -1, 0); });
     }
 
     /** Call on the main thread. */
     void stop() {
         if (!on) return;
+        texts.clear();
         on = false;
         main.removeCallbacksAndMessages(null);
         held.setLength(0);
@@ -391,9 +414,11 @@ final class LiveVoice implements RecognitionListener, TextToSpeech.OnInitListene
             else { tts.setLanguage(THAI); applyVoice(); }
         } catch (Exception ignored) {}
         String id = "u" + (++utterance);
+        texts.put(id, text);
         int r = tts.speak(text, speaking > 0 ? TextToSpeech.QUEUE_ADD : TextToSpeech.QUEUE_FLUSH, null, id);
         if (r == TextToSpeech.SUCCESS) speaking++;
         if (r != TextToSpeech.SUCCESS) {
+            texts.remove(id);
             ev.state("error", "พูดออกเสียงไม่ได้ ตรวจการตั้งค่าเสียงพูด (TTS) ของเครื่อง");
             relisten(800);
             return;
@@ -424,6 +449,7 @@ final class LiveVoice implements RecognitionListener, TextToSpeech.OnInitListene
         for (int i = start; i < readTotal; i++) {
             String s = sentences.get(i).trim();
             if (s.isEmpty()) s = " ";
+            texts.put("r" + i, s);
             int r = tts.speak(s, i == start ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD, null, "r" + i);
             if (r == TextToSpeech.SUCCESS) speaking++;
         }
