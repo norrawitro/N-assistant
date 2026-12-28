@@ -617,6 +617,24 @@
     if (!t || !t.trim()) { setReadUi(readPlaying, "คลิปบอร์ดว่าง คัดลอกข้อความมาก่อน"); return; }
     $("readText").value = t; startReading(0);
   });
+  // ---------- file reading: pick a text file, load it into the reader, keep it in the knowledge base ----------
+  $("readFileBtn").addEventListener("click", () => $("readFile").click());
+  $("readFile").addEventListener("change", async e => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) { setReadUi(readPlaying, "ไฟล์ใหญ่เกิน 2MB เลือกไฟล์ที่เล็กกว่า"); return; }
+    try {
+      const raw = await file.text();
+      if (!raw.trim()) { setReadUi(readPlaying, "ไฟล์ว่าง"); return; }
+      const title = NRead.fileTitle(file.name);
+      const text = NRead.cleanForTts(raw);
+      $("readText").value = text;
+      // The original text goes into the knowledge base, so the AI can answer questions about it.
+      try { addKbFile(title, raw, "file"); } catch {}
+      setReadUi(false, `โหลด "${title}" (${text.length.toLocaleString("th-TH")} ตัวอักษร) · บันทึกเข้าคลังความรู้แล้ว · กด ▶ เพื่ออ่าน`);
+    } catch { setReadUi(readPlaying, "อ่านไฟล์ไม่ได้"); }
+  });
   // ---------- automatic: read what is copied, once per copy (runs in the background) ----------
   function setAutoUi(on) {
     const b = $("readAuto");

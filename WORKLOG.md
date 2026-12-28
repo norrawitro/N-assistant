@@ -1369,3 +1369,15 @@ The 404 the app got when calling the agent was server-side: the WWW board never 
 ## 2026-12-27: call mode says "turn on Tailscale" on 403
 
 The board now refuses requests from outside Tailscale with 403. The app said "wrong board password" for both 401 and 403, so the owner, whose phone was off Tailscale, was told the password was wrong. 403 now says the board works only inside Tailscale and asks to turn on the Tailscale app. Tests: JS unit; e2e on CI. Not tested on the phone.
+
+## 2026-12-28: round 10 — file reading ("อ่านไฟล์เสียง"): pick a text file, the app reads it aloud
+
+The owner's idea (queued behind the call mode, which is done): the read-aloud tab takes pasted text; now it can also take a file. Browse for a text file (.md/.txt), press play, the phone's TTS reads it — and the text is kept in the knowledge base, so the AI can answer questions about it. No pre-generated audio files: the text stays small and the phone speaks it on demand.
+
+What changed:
+- `readfile.js` (new module, CommonJS + browser global `NRead`): `cleanForTts(text)` turns markdown into natural Thai for TTS (headings, emphasis, list markers, links, table pipes, "·" separators — every word kept); `fileTitle(name)` strips the extension.
+- `index.html`: the read tab gets a "📄 เลือกไฟล์" button + a hidden file input (accepts .md/.txt/.markdown); `readfile.js` loads after the other helpers, before `app.js`.
+- `app.js`: picking a file reads it (2MB cap, same as the KB import), cleans it into the read box, stores the original text in the knowledge base via `addKbFile(title, raw, "file")` (re-importing the same file replaces it), and the status line says the file is loaded and in the KB — the owner then presses ▶. Reading itself is unchanged: the existing ReadAloudService (foreground service, Thai TTS, sentence highlight, screen-off) does the speaking.
+- Tests: `tests/readfile.test.js` (cleanForTts on markdown/tables/lesson lines, fileTitle); `tests/html.test.js` expected script order gains `readfile.js`.
+
+Tested: node unit tests 51/51. Not tested: on the owner's phone (file picker + TTS need the device).
