@@ -1381,3 +1381,14 @@ What changed:
 - Tests: `tests/readfile.test.js` (cleanForTts on markdown/tables/lesson lines, fileTitle); `tests/html.test.js` expected script order gains `readfile.js`.
 
 Tested: node unit tests 51/51. Not tested: on the owner's phone (file picker + TTS need the device).
+
+## 2026-12-28: round 11 — the app's own feature guide goes into the KB
+
+The owner wants the AI to answer "what can the app do / how do I use a feature / where is it" correctly. The guide is now part of the app instead of something to import:
+
+- `appinfo.js` (new module, `NAppInfo`): the feature guide in Thai — every tab (Live + its modes incl. call/Tailscale, read-aloud incl. the new file picking, KB, ผู้ช่วย, เช้า/เย็น, เตือน, ปฏิทิน, ประวัติ, ตั้งค่า incl. AI backends and board settings), plus example questions.
+- `app.js`: `seedAppInfo()` runs on every start and `addKbFile(title, text, "app")` — same title+source replaces the old copy, so the guide is always the shipped version and the owner never imports anything.
+- `index.html`: `appinfo.js` loads after `readfile.js`, before `app.js`.
+- Tests: `tests/appinfo.test.js` (guide covers every tab, and NKb.search finds the file-reading answer for "อ่านไฟล์เสียงยังไง"); `tests/html.test.js` script order.
+
+Tested: node unit tests 54/54. Not tested: on the owner's phone.
