@@ -2626,11 +2626,16 @@ ${contextText(date)}
   const info = nativeInfo();
   $("appVer").textContent = info ? info.version : "เว็บ";
   restoreData();
+  // The app's own feature guide goes into the KB on every start (replaces the old copy), so the
+  // AI can answer "แอปทำอะไรได้บ้าง / ใช้งานยังไง / เข้าถึงตรงไหน" without the owner importing anything.
+  function seedAppInfo() {
+    try { if (NAppInfo && NAppInfo.text) addKbFile(NAppInfo.title, NAppInfo.text, "app"); } catch {}
+  }
   pullResults();
   migrateNotes(); migrateChat();
   if (A && A.setPlaceRules) A.setPlaceRules(JSON.stringify(placeRules())); // native copy for the event receiver
   pruneMem();
-  hydrate(); renderHistory(); renderKb(); renderMem(); renderFaq(); renderWake(); setLiveMode(liveMode); boardFillUi(); showTab("live");
+  hydrate(); seedAppInfo(); renderHistory(); renderKb(); renderMem(); renderFaq(); renderWake(); setLiveMode(liveMode); boardFillUi(); showTab("live");
   if (A) {
     A.setReminders(JSON.stringify(reminders()));
     if (!docs.settings) pushAlarms(); else syncPrep();
