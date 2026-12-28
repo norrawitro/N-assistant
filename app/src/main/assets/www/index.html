@@ -455,6 +455,8 @@ pre.log{white-space:pre-wrap;word-break:break-word;max-height:320px;overflow:aut
     <div class="readbar" id="readBar">
       <div class="rb-row">
         <button class="btn primary" id="readPaste" type="button">📋 วางและเล่น</button>
+        <button class="btn" id="readFileBtn" type="button">📄 เลือกไฟล์</button>
+        <input type="file" id="readFile" accept=".md,.txt,.markdown,text/plain,text/markdown" hidden>
         <button class="btn" id="readPlay" type="button">▶ เล่น</button>
         <button class="btn" id="readEdit" type="button">แก้ไข</button>
         <button class="btn" id="readClear" type="button">ล้าง</button>
@@ -1220,6 +1222,7 @@ pre.log{white-space:pre-wrap;word-break:break-word;max-height:320px;overflow:aut
 <script src="board.js"></script>
 <script src="cal.js"></script>
 <script src="follow.js"></script>
+<script src="readfile.js"></script>
 <script src="app.js"></script>
 <script src="features.js"></script>
 </body>
